@@ -1,0 +1,33 @@
+name: 'elt_datn'
+version: '1.0.0'
+config-version: 2
+
+# Phải khớp với tên profile trong profiles.yml
+profile: 'elt_datn'
+
+# Cài package vào path Linux trong container, tránh lỗi rmtree trên bind-mount NTFS (Windows)
+packages-install-path: /tmp/dbt_packages
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets: ["target"]
+
+models:
+  elt_datn:
+    staging:
+      +materialized: view
+      +schema: staging
+      +tags: ["staging"]
+    intermediate:
+      +materialized: ephemeral
+      +tags: ["intermediate"]
+    marts:
+      +materialized: table
+      +schema: marts
+      +tags: ["mart"]

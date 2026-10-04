@@ -1,0 +1,35 @@
+# =============================================================================
+#  Python libs cài vào môi trường Airflow.
+#  Dockerfile cài kèm constraints chính thức của Airflow 2.10.5 / Python 3.12,
+#  nên lib nào có trong constraints thì để KHÔNG pin version (pin lệch => build lỗi).
+#  dbt nằm ở requirements-dbt.txt (cài trong venv riêng để tránh xung đột).
+# =============================================================================
+
+# ---- Airflow providers ----
+apache-airflow-providers-postgres
+apache-airflow-providers-google
+
+# ---- Data core ----
+pandas
+pyarrow
+openpyxl                  # đọc/ghi .xlsx
+xlsxwriter
+
+# ---- Google Drive / Sheets: đọc, ghi file ----
+google-api-python-client  # Drive API v3 (upload/download/list file)
+google-auth
+google-auth-oauthlib      # OAuth user flow (khi không dùng service account)
+google-auth-httplib2
+pydrive2                  # wrapper Drive tiện thao tác file/folder
+gspread                   # Google Sheets
+gspread-dataframe
+
+# ---- Gọi API ----
+requests
+httpx
+tenacity                  # retry/backoff khi gọi API
+python-dotenv
+
+# ---- Database ----
+psycopg2-binary           # Postgres
+duckdb                    # database replica (bị constraints pin 1.1.3, khớp với dbt venv)
