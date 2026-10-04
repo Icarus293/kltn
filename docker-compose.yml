@@ -1,0 +1,163 @@
+# =============================================================================
+#  elt-data-engineering-datn — môi trường local
+#  Services:
+#    postgres           : metadata DB của Airflow + DB `warehouse` cho dữ liệu/dbt
+#    airflow-init       : migrate DB + tạo user admin (chạy 1 lần rồi thoát)
+#    airflow-webserver  : UI  -> http://localhost:8080
+#    airflow-scheduler  : LocalExecutor
+#    dbt (profile tools): chạy lệnh dbt ad-hoc, vd: docker compose run --rm dbt debug
+# =============================================================================
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    args:
+      AIRFLOW_VERSION: 2.10.5
+      PYTHON_VERSION: "3.12"
+  image: elt-datn-airflow:latest
+  env_file:
+    - .env
+
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+    AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Asia/Ho_Chi_Minh
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-change-me}
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+    # Giới hạn tài nguyên cho máy local
+    AIRFLOW__CORE__PARALLELISM: 8
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: 4
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: 60
+    AIRFLOW__SCHEDULER__PARSING_PROCESSES: 2
+    # Airflow connection tới DB warehouse (conn_id = postgres_warehouse)
+    AIRFLOW_CONN_POSTGRES_WAREHOUSE: postgres://${WAREHOUSE_USER:-warehouse}:${WAREHOUSE_PASSWORD:-warehouse}@postgres:5432/${WAREHOUSE_DB:-warehouse}
+    # Google credentials (service account JSON đặt trong ./keys)
+    GOOGLE_APPLICATION_CREDENTIALS: /opt/airflow/keys/service_account.json
+    # dbt
+    DBT_PROJECT_DIR: /opt/airflow/dbt
+    DBT_PROFILES_DIR: /opt/airflow/dbt
+    WAREHOUSE_HOST: postgres
+    WAREHOUSE_PORT: 5432
+    DUCKDB_PATH: /opt/airflow/data/duckdb/replica.duckdb
+    TZ: Asia/Ho_Chi_Minh
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./plugins:/opt/airflow/plugins
+    - ./logs:/opt/airflow/logs
+    - ./dbt:/opt/airflow/dbt
+    - ./data:/opt/airflow/data
+    - ./keys:/opt/airflow/keys:ro
+  user: "${AIRFLOW_UID:-50000}:0"
+  networks:
+    - elt_network
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: elt-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
+      WAREHOUSE_USER: ${WAREHOUSE_USER:-warehouse}
+      WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD:-warehouse}
+      WAREHOUSE_DB: ${WAREHOUSE_DB:-warehouse}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 5433 trên host để tránh đụng Postgres cài sẵn trên máy (nếu có)
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-airflow} -d ${POSTGRES_DB:-airflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - elt_network
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: elt-airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate &&
+        airflow users create \
+          --username "${AIRFLOW_ADMIN_USER:-admin}" \
+          --password "${AIRFLOW_ADMIN_PASSWORD:-admin}" \
+          --firstname Admin --lastname User --role Admin \
+          --email "${AIRFLOW_ADMIN_EMAIL:-admin@example.com}" || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: elt-airflow-webserver
+    command: webserver
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *airflow-common-env
+      # Gunicorn boot chậm trên Docker Desktop (provider google nặng) -> giảm worker, tăng timeout
+      AIRFLOW__WEBSERVER__WORKERS: 2
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: 300
+      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: 300
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: elt-airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Chạy dbt ad-hoc (không tự start với `docker compose up`):
+  #   docker compose run --rm dbt debug
+  #   docker compose run --rm dbt run --target duckdb
+  dbt:
+    <<: *airflow-common
+    container_name: elt-dbt
+    profiles: ["tools"]
+    working_dir: /opt/airflow/dbt
+    entrypoint: ["dbt"]
+    command: ["--version"]
+    restart: "no"
+
+volumes:
+  postgres-db-volume:
+
+networks:
+  elt_network:
+    name: elt_network
