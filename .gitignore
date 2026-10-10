@@ -1,44 +1,10 @@
-# Secrets
-.env
-.env.*
-!.env.example
-keys/*
-!keys/.gitkeep
+# Code tham khao (khong thuoc do an, khong commit)
+/data_automation_airflow_ver_0-main/
+/data_automation_airflow_ver_0-main.zip
 
-# Airflow
-logs/
-airflow.db
-airflow-webserver.pid
-standalone_admin_password.txt
+# Cau hinh Claude Code tren may
+.claude/
 
-# dbt
-dbt/target/
-dbt/dbt_packages/
-dbt/logs/
-dbt/.user.yml
-
-# Data (DuckDB replica, file tải về...)
-data/*
-!data/duckdb/
-data/duckdb/*
-!data/duckdb/.gitkeep
-*.duckdb
-*.duckdb.wal
-
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.ipynb_checkpoints/
-
-# Editor / OS
-.idea/
-.vscode/*
-!.vscode/settings.json
-.DS_Store
-Thumbs.db
-
-# Word/LibreOffice lock files
+# File khoa tam cua Word/LibreOffice
 ~$*
 .~lock.*#
