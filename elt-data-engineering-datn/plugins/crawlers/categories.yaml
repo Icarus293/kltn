@@ -1,0 +1,16 @@
+# Danh mục thu thập theo từng website.
+# `code`: mã danh mục chuẩn dùng chung giữa các website (dùng cho dim_category).
+# `slug`: đường dẫn trang danh mục trên website đó.
+# Thêm danh mục = thêm một dòng; thêm website = thêm một khối + một adapter.
+
+dienmayxanh:
+  - {code: may_giat,     slug: may-giat}
+  - {code: tu_lanh,      slug: tu-lanh}
+  - {code: may_lanh,     slug: may-lanh}
+  - {code: tivi,         slug: tivi}
+  - {code: noi_chien,    slug: noi-chien-khong-dau}
+  - {code: noi_com,      slug: noi-com-dien}
+  - {code: may_rua_chen, slug: may-rua-chen}
+  - {code: dien_thoai,   slug: dien-thoai}
+  - {code: tablet,       slug: may-tinh-bang}
+  - {code: laptop,       slug: laptop}
