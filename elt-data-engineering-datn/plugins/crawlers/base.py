@@ -2,7 +2,6 @@
 
 import re
 import time
-import urllib.robotparser
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
@@ -63,6 +62,74 @@ class CategoryResult:
         return round(100 * len(self.records) / self.offer_count, 1)
 
 
+class RobotsRules:
+    """Luật robots.txt cho User-agent '*', so khớp theo chuẩn RFC 9309 / Google:
+    hỗ trợ ký tự đại diện '*' và neo cuối '$', luật dài nhất thắng, Allow thắng khi dài bằng nhau.
+    (urllib.robotparser không hiểu '*' ở giữa đường dẫn, ví dụ 'Disallow: /*sort=' của FPT Shop.)"""
+
+    def __init__(self, text: str | None, allow_all: bool = False, disallow_all: bool = False):
+        self.allow_all, self.disallow_all = allow_all, disallow_all
+        self.rules: list[tuple[bool, str, re.Pattern]] = []
+        if text:
+            self._parse(text)
+
+    def _parse(self, text: str) -> None:
+        groups: list[tuple[set[str], list[tuple[bool, str]]]] = []
+        agents: set[str] = set()
+        rules: list[tuple[bool, str]] = []
+        last_was_agent = False
+        for raw in text.splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if ":" not in line:
+                continue
+            key, value = (p.strip() for p in line.split(":", 1))
+            key = key.lower()
+            if key == "user-agent":
+                if not last_was_agent and (agents or rules):
+                    groups.append((agents, rules))
+                    agents, rules = set(), []
+                agents.add(value.lower())
+                last_was_agent = True
+            elif key in ("allow", "disallow"):
+                last_was_agent = False
+                if value:
+                    rules.append((key == "allow", value))
+            else:
+                last_was_agent = False
+        if agents or rules:
+            groups.append((agents, rules))
+        for agents, group_rules in groups:
+            if "*" in agents:
+                for allow, path in group_rules:
+                    pattern = re.escape(path).replace(r"\*", ".*")
+                    if pattern.endswith(r"\$"):
+                        pattern = pattern[:-2] + "$"
+                    self.rules.append((allow, path, re.compile(pattern)))
+
+    def allowed(self, url: str) -> bool:
+        if self.disallow_all:
+            return False
+        if self.allow_all:
+            return True
+        parsed = urlparse(url)
+        target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+        best: tuple[int, bool] | None = None
+        for allow, path, pattern in self.rules:
+            if pattern.match(target):
+                candidate = (len(path), allow)
+                if best is None or candidate > best:
+                    best = candidate
+        return True if best is None else best[1]
+
+
+def parse_money(text: str | None) -> int | None:
+    """'3.581.000₫' / '5.590.000 ₫' -> 3581000."""
+    if not text:
+        return None
+    digits = re.sub(r"[^\d]", "", text)
+    return int(digits) if digits else None
+
+
 def parse_sold(text: str | None) -> int | None:
     """'Đã bán 26,3k' -> 26300; 'Đã bán 3.7k' -> 3700; 'Đã bán 3208' -> 3208; '1,2tr' -> 1200000."""
     if not text:
@@ -97,21 +164,17 @@ class BaseCrawler:
         self.pages_fetched = 0
         self._robots = self._load_robots()
 
-    def _load_robots(self) -> urllib.robotparser.RobotFileParser:
-        """Tải robots.txt bằng chính session này: RobotFileParser.read() dùng User-Agent
-        'Python-urllib', bị nhiều website trả 403 và khi đó coi như cấm toàn bộ."""
-        parser = urllib.robotparser.RobotFileParser()
+    def _load_robots(self) -> RobotsRules:
+        """Tải robots.txt bằng chính session này (User-Agent mặc định của Python bị nhiều website chặn)."""
         resp = self.session.get(f"{self.base_url}/robots.txt", timeout=self.timeout)
         if resp.status_code == 200:
-            parser.parse(resp.text.splitlines())
-        elif 400 <= resp.status_code < 500 and resp.status_code not in (401, 403):
-            parser.allow_all = True      # không có robots.txt -> không giới hạn
-        else:
-            parser.disallow_all = True   # 401/403/5xx -> thận trọng, không tải
-        return parser
+            return RobotsRules(resp.text)
+        if 400 <= resp.status_code < 500 and resp.status_code not in (401, 403):
+            return RobotsRules(None, allow_all=True)      # không có robots.txt -> không giới hạn
+        return RobotsRules(None, disallow_all=True)       # 401/403/5xx -> thận trọng, không tải
 
     def allowed(self, url: str) -> bool:
-        return self._robots.can_fetch("*", url)
+        return self._robots.allowed(url)
 
     def _wait(self) -> None:
         elapsed = time.monotonic() - self._last_request

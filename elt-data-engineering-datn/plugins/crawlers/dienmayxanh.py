@@ -15,20 +15,8 @@ from collections import Counter
 from typing import Any
 
 from crawlers.base import BaseCrawler, CategoryResult, DisallowedByRobots, ProductRecord, parse_sold
-
-_FLIGHT_RE = re.compile(r'self\.__next_f\.push\(\[1,(".*?")\]\)</script>', re.S)
-_LD_RE = re.compile(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', re.S)
-_DECODER = json.JSONDecoder()
-
-
-def extract_flight(html: str) -> str:
-    parts = []
-    for m in _FLIGHT_RE.finditer(html):
-        try:
-            parts.append(json.loads(m.group(1)))
-        except json.JSONDecodeError:
-            continue
-    return "".join(parts)
+from crawlers.parsing import DECODER as _DECODER
+from crawlers.parsing import extract_flight, extract_ld_json
 
 
 def _enclosing_object(text: str, pos: int, max_tries: int = 80) -> dict | None:
@@ -54,17 +42,6 @@ def extract_products(flight: str) -> dict[str, dict]:
         if obj and obj.get("productCode"):
             products.setdefault(obj["productCode"], obj)
     return products
-
-
-def extract_ld_json(html: str) -> list[dict]:
-    out = []
-    for blob in _LD_RE.findall(html):
-        try:
-            data = json.loads(blob)
-        except json.JSONDecodeError:
-            continue
-        out.extend(data if isinstance(data, list) else [data])
-    return out
 
 
 class DienMayXanhCrawler(BaseCrawler):
