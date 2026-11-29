@@ -59,6 +59,16 @@ COLUMNS = [
 ]
 
 
+def categories_done(conn, snapshot_date: date) -> set[tuple[str, str]]:
+    """(website, danh mục) đã có lần thu thập thành công trong ngày."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT site, category FROM raw._ingestion_log WHERE status = 'success' AND snapshot_date = %s",
+            (snapshot_date,),
+        )
+        return {(site, cat) for site, cat in cur.fetchall()}
+
+
 def ensure_tables(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(DDL)
