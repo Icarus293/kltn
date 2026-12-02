@@ -30,6 +30,11 @@ httpx
 tenacity                  # retry/backoff khi gọi API
 python-dotenv
 
+# ---- Crawl web động (client điều khiển service selenium trong docker-compose) ----
+# Không có trong constraints của Airflow nên pin tay: 4.32.0 là bản mới nhất tương thích
+# với urllib3/certifi/typing_extensions mà constraints 2.10.5 đang pin (4.54.0 xung đột).
+selenium==4.32.0
+
 # ---- Database ----
 psycopg2-binary           # Postgres
 duckdb                    # database replica (bị constraints pin 1.1.3, khớp với dbt venv)

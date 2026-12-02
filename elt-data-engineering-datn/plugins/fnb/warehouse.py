@@ -1,0 +1,133 @@
+"""Nạp kết quả parse vào lớp raw của PostgreSQL warehouse + nhật ký thu thập."""
+
+import json
+from dataclasses import asdict
+from datetime import date, datetime
+
+from psycopg2.extras import Json, execute_values
+
+from fnb.base import ParseResult
+
+DDL = """
+CREATE TABLE IF NOT EXISTS raw.fnb_product_snapshot (
+    site            text        NOT NULL,
+    category        text        NOT NULL,
+    product_id      text        NOT NULL,
+    snapshot_date   date        NOT NULL,
+    product_name    text,
+    product_url     text,
+    price           bigint,
+    list_price      bigint,
+    discount_pct    numeric(5,1),
+    unit_text       text,
+    unit_price_text text,
+    promo_text      text,
+    rating          numeric(3,1),
+    rating_count    integer,
+    view_count      integer,
+    sold_qty        integer,
+    group_name      text,
+    store           text,
+    payload         jsonb,
+    _source_file    text,
+    _run_id         text        NOT NULL,
+    _loaded_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_fnb_snapshot_site_date
+    ON raw.fnb_product_snapshot (site, snapshot_date, category);
+
+CREATE TABLE IF NOT EXISTS raw._ingestion_log (
+    run_id          text        NOT NULL,
+    site            text        NOT NULL,
+    category        text        NOT NULL,
+    snapshot_date   date        NOT NULL,
+    started_at      timestamptz NOT NULL,
+    finished_at     timestamptz NOT NULL DEFAULT now(),
+    crawl_seconds   numeric(7,1),
+    actions         integer,      -- số lần cuộn / bấm "Xem thêm"
+    items_seen      integer,      -- số thẻ trình duyệt đếm được lúc cào
+    offer_count     integer,      -- tổng số website công bố (nếu có)
+    rows_extracted  integer,
+    rows_loaded     integer,
+    coverage_pct    numeric(5,1),
+    raw_file        text,
+    status          text        NOT NULL,   -- success | failed
+    error           text
+);
+"""
+
+COLUMNS = [
+    "site", "category", "product_id", "snapshot_date", "product_name", "product_url", "price",
+    "list_price", "discount_pct", "unit_text", "unit_price_text", "promo_text", "rating",
+    "rating_count", "view_count", "sold_qty", "group_name", "store", "payload", "_source_file", "_run_id",
+]
+
+
+def ensure_tables(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(DDL)
+    conn.commit()
+
+
+def categories_done(conn, snapshot_date: date) -> set[tuple[str, str]]:
+    """(website, danh mục) đã có lần thu thập thành công trong ngày."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT site, category FROM raw._ingestion_log WHERE status = 'success' AND snapshot_date = %s",
+            (snapshot_date,),
+        )
+        return {(s, c) for s, c in cur.fetchall()}
+
+
+def load_snapshot(conn, result: ParseResult, snapshot_date: date, run_id: str, source_file: str) -> int:
+    """Thay thế snapshot của (site, category, ngày) trong một transaction -> chạy lại không trùng."""
+    rows = []
+    for r in result.records:
+        d = asdict(r)
+        rows.append(tuple(
+            Json(d["payload"], dumps=lambda o: json.dumps(o, ensure_ascii=False)) if c == "payload"
+            else snapshot_date if c == "snapshot_date"
+            else source_file if c == "_source_file"
+            else run_id if c == "_run_id"
+            else d[c]
+            for c in COLUMNS
+        ))
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM raw.fnb_product_snapshot WHERE site = %s AND category = %s AND snapshot_date = %s",
+            (result.site, result.category, snapshot_date),
+        )
+        if rows:
+            execute_values(cur, f"INSERT INTO raw.fnb_product_snapshot ({', '.join(COLUMNS)}) VALUES %s", rows,
+                           page_size=500)
+        cur.execute(
+            "SELECT count(*) FROM raw.fnb_product_snapshot WHERE site = %s AND category = %s AND snapshot_date = %s",
+            (result.site, result.category, snapshot_date),
+        )
+        loaded = cur.fetchone()[0]
+    conn.commit()
+    return loaded
+
+
+def write_log(conn, *, run_id: str, site: str, category: str, snapshot_date: date, started_at: datetime,
+              status: str, crawl: dict | None = None, result: ParseResult | None = None,
+              rows_loaded: int | None = None, error: str | None = None) -> None:
+    crawl = crawl or {}
+    offer = (result.offer_count if result else None) or crawl.get("offer_count")
+    coverage = None
+    if result is not None and offer:
+        coverage = round(min(100.0, 100.0 * len(result.records) / offer), 1)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO raw._ingestion_log (run_id, site, category, snapshot_date, started_at, crawl_seconds,
+                actions, items_seen, offer_count, rows_extracted, rows_loaded, coverage_pct, raw_file, status, error)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                run_id, site, category, snapshot_date, started_at, crawl.get("seconds"), crawl.get("actions"),
+                crawl.get("items_seen"), offer, len(result.records) if result else None, rows_loaded, coverage,
+                crawl.get("file"), status, (error or "")[:2000] or None,
+            ),
+        )
+    conn.commit()

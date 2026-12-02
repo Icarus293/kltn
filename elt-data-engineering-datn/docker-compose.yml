@@ -5,6 +5,8 @@
 #    airflow-init       : migrate DB + tạo user admin (chạy 1 lần rồi thoát)
 #    airflow-webserver  : UI  -> http://localhost:8080
 #    airflow-scheduler  : LocalExecutor
+#    selenium           : Chrome điều khiển từ xa cho web cần chạy JS -> http://selenium:4444
+#                         (xem trình duyệt: http://localhost:7900, mật khẩu mặc định: secret)
 #    dbt (profile tools): chạy lệnh dbt ad-hoc, vd: docker compose run --rm dbt debug
 # =============================================================================
 
@@ -42,6 +44,9 @@ x-airflow-common: &airflow-common
     WAREHOUSE_HOST: postgres
     WAREHOUSE_PORT: 5432
     DUCKDB_PATH: /opt/airflow/data/duckdb/replica.duckdb
+    # Selenium (DAG crawl_fnb): HTML gốc lưu ở ./data/raw/snapshot_date=YYYY-MM-DD/
+    SELENIUM_URL: http://selenium:4444
+    RAW_DIR: /opt/airflow/data/raw
     TZ: Asia/Ho_Chi_Minh
   volumes:
     - ./dags:/opt/airflow/dags
@@ -142,6 +147,25 @@ services:
       <<: *airflow-common-depends-on
       airflow-init:
         condition: service_completed_successfully
+
+  # Chrome cho web động. Scheduler KHÔNG phụ thuộc service này, để DAG thu thập
+  # bằng requests vẫn chạy khi Selenium lỗi. Mặc định chỉ 1 phiên trình duyệt cùng lúc.
+  selenium:
+    # Pin theo digest bản đã thử 02/12/2026: Selenium Grid 4.54.0, Chromium 156
+    image: selenium/standalone-chromium@sha256:63b48b7cfab51ae3604bd11f83d62146961f707bebbce4f98ac542e0be29b645
+    container_name: elt-selenium
+    shm_size: 2gb
+    ports:
+      - "127.0.0.1:4444:4444"   # WebDriver (chỉ mở trên máy này)
+      - "127.0.0.1:7900:7900"   # noVNC xem trình duyệt
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4444/status | grep -Eq '\"ready\": *true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks:
+      - elt_network
 
   # Chạy dbt ad-hoc (không tự start với `docker compose up`):
   #   docker compose run --rm dbt debug
