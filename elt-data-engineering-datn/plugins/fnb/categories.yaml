@@ -1,0 +1,41 @@
+# Danh mục thu thập theo từng website (thực phẩm & đồ uống).
+# `code`: mã danh mục chuẩn dùng chung giữa các website (dùng cho dim_category).
+# `slug`: đường dẫn danh mục trên website đó.
+#   - Bách Hóa Xanh: lấy từ sitemap chính thức /sitemapnew/sitemap-cate
+#   - Lotte Mart: lấy từ menu danh mục trên trang chủ (kho vi-nsg)
+# Thêm danh mục = thêm một dòng; thêm website = thêm một khối + một module trong plugins/fnb/.
+
+bachhoaxanh:
+  - {code: thit_heo,    slug: thit-heo}
+  - {code: thit_bo,     slug: thit-bo}
+  - {code: thit_ga,     slug: thit-ga}
+  - {code: hai_san,     slug: ca-tom-muc-ech}
+  - {code: trung,       slug: trung}
+  - {code: rau_cu,      slug: rau-sach}
+  - {code: trai_cay,    slug: trai-cay-tuoi-ngon}
+  - {code: gao,         slug: gao-gao-nep}
+  - {code: mi_an_lien,  slug: mi}
+  - {code: dau_an,      slug: dau-an}
+  - {code: nuoc_mam,    slug: nuoc-mam}
+  - {code: sua_tuoi,    slug: sua-tuoi}
+  - {code: nuoc_ngot,   slug: nuoc-ngot}
+  - {code: snack,       slug: snack}
+
+lottemart:
+  - {code: thit_heo,    slug: thit-heo-c276}
+  - {code: thit_bo,     slug: thit-bo-c267}
+  - {code: thit_ga,     slug: thit-ga-c275}
+  - {code: hai_san,     slug: thuy-san-tuoi-song-c510}
+  - {code: trung,       slug: trung-c285}
+  - {code: rau_cu,      slug: rau-cu-c3}
+  - {code: trai_cay,    slug: trai-cay-c303}
+  - {code: gao,         slug: gao-c584}
+  - {code: mi_an_lien,  slug: mi-an-lien-c191}
+  - {code: dau_an,      slug: dau-an-c201}
+  - {code: nuoc_mam,    slug: nuoc-mam-c594}
+  - {code: sua_tuoi,    slug: sua-tuoi-c560}
+  - {code: nuoc_ngot,   slug: nuoc-ngot-c133}
+  - {code: snack,       slug: banh-snacks-c522}
+
+lotteria:                       # chuỗi thức ăn nhanh: cả menu là một danh mục, nhóm món ở cột group_name
+  - {code: thuc_an_nhanh, slug: menu}
