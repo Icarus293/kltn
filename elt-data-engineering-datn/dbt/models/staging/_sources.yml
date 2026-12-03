@@ -1,0 +1,34 @@
+version: 2
+
+sources:
+  - name: raw
+    description: "Tầng raw do DAG Airflow `crawl_fnb` nạp (Selenium -> HTML gốc -> parse)."
+    schema: raw
+    tables:
+      - name: fnb_product_snapshot
+        description: "Mỗi dòng: một sản phẩm, trên một website, trong một ngày (snapshot)."
+        loaded_at_field: _loaded_at
+        freshness:                      # cảnh báo khi DAG không chạy (máy tắt, lỗi...)
+          warn_after: {count: 30, period: hour}
+          error_after: {count: 72, period: hour}
+        columns:
+          - name: site
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ["bachhoaxanh", "lottemart", "lotteria"]
+          - name: product_id
+            tests: [not_null]
+          - name: snapshot_date
+            tests: [not_null]
+        tests:
+          - dbt_utils.unique_combination_of_columns:
+              combination_of_columns: [site, category, product_id, snapshot_date]
+
+      - name: _ingestion_log
+        description: "Nhật ký thu thập: mỗi dòng là một lần thu thập một (website, danh mục)."
+        columns:
+          - name: status
+            tests:
+              - accepted_values:
+                  values: ["success", "skipped", "failed"]

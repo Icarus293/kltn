@@ -1,0 +1,52 @@
+version: 2
+
+# Kiểm thử dùng chung cho 3 model sản phẩm: khóa không trùng, giá hợp lệ, nhóm danh mục có trong seed.
+models:
+  - name: stg_bhx__products
+    description: "Sản phẩm Bách Hóa Xanh theo ngày: giá, giảm giá, quy cách web ghi, đơn giá/kg, flash sale."
+    tests: &product_tests
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, category_code, product_id]
+      - dbt_utils.expression_is_true:
+          expression: "price_vnd > 0"
+      - dbt_utils.expression_is_true:
+          expression: "list_price_vnd >= price_vnd"
+    columns: &product_columns
+      - name: snapshot_date
+        description: "Ngày thu thập (giờ Việt Nam)."
+        tests: [not_null]
+      - name: product_key
+        description: "Khóa sản phẩm duy nhất toàn hệ thống: <site>:<product_id>."
+        tests: [not_null]
+      - name: category_group
+        description: "Nhóm danh mục chuẩn (seed_category_groups)."
+        tests:
+          - not_null
+          - relationships:
+              to: ref('seed_category_groups')
+              field: category_group
+      - name: price_vnd
+        description: "Giá bán (VND)."
+        tests: [not_null]
+      - name: list_price_vnd
+        description: "Giá gốc / niêm yết (VND); bằng giá bán nếu không giảm giá."
+      - name: discount_pct
+        description: "% giảm so với giá gốc."
+
+  - name: stg_lotte__products
+    description: "Sản phẩm Lotte Mart (kho vi-nsg) theo ngày: giá, giảm giá, mã vạch, đánh giá, lượt xem."
+    tests: *product_tests
+    columns: *product_columns
+
+  - name: stg_lotteria__menu
+    description: "Menu Lotteria theo ngày: nhóm món, khẩu phần, combo, giá bán và giá gốc."
+    tests: *product_tests
+    columns: *product_columns
+
+  - name: stg_ingestion_log
+    description: "Nhật ký thu thập theo (website, danh mục, lần chạy)."
+    columns:
+      - name: status
+        tests:
+          - accepted_values:
+              values: ["success", "skipped", "failed"]

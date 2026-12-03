@@ -18,16 +18,23 @@ snapshot-paths: ["snapshots"]
 target-path: "target"
 clean-targets: ["target"]
 
+# Kiến trúc 4 tầng: raw (Airflow nạp) -> staging -> intermediate -> marts
 models:
   elt_datn:
-    staging:
+    staging:            # làm sạch, đổi tên, ép kiểu; mỗi nguồn 1 model, không join
       +materialized: view
       +schema: staging
       +tags: ["staging"]
-    intermediate:
-      +materialized: ephemeral
+    intermediate:       # logic nghiệp vụ: gộp nguồn, loại trùng, tách quy cách, biến động giá
+      +materialized: view
+      +schema: intermediate
       +tags: ["intermediate"]
-    marts:
+    marts:              # bảng cuối cho phân tích / dashboard
       +materialized: table
       +schema: marts
       +tags: ["mart"]
+
+# Bảng tra cứu nhỏ quản lý bằng CSV trong thư mục seeds/
+seeds:
+  elt_datn:
+    +schema: seeds
