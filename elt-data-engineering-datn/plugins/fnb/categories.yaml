@@ -1,41 +1,130 @@
 # Danh mục thu thập theo từng website (thực phẩm & đồ uống).
-# `code`: mã danh mục chuẩn dùng chung giữa các website (dùng cho dim_category).
-# `slug`: đường dẫn danh mục trên website đó.
-#   - Bách Hóa Xanh: lấy từ sitemap chính thức /sitemapnew/sitemap-cate
-#   - Lotte Mart: lấy từ menu danh mục trên trang chủ (kho vi-nsg)
-# Thêm danh mục = thêm một dòng; thêm website = thêm một khối + một module trong plugins/fnb/.
+# `code` : mã danh mục trên website đó (duy nhất trong website) – khóa của snapshot và file HTML.
+# `slug` : đường dẫn danh mục trên website.
+# `group`: nhóm chuẩn dùng chung giữa các website (cột category_group) để so sánh:
+#   rau_cu, thit, thuy_san, trung, trai_cay, dong_lanh, gia_vi, gao_mi, do_kho, che_pham_sua, sua,
+#   mon_an_nhanh, banh_keo, banh_tuoi, tra_ca_phe, do_uong, bo_sung, chuoi_fnb
+# Nguồn slug: Lotte = menu danh mục trên trang chủ (kho vi-nsg); Bách Hóa Xanh = sitemap chính thức
+# /sitemapnew/sitemap-cate. Bách Hóa Xanh dùng danh mục CON (trang danh mục có thể giới hạn 200 sản phẩm),
+# Lotte dùng nhóm CHA (trang ghi tổng số và cuộn tải đủ).
 
-bachhoaxanh:
-  - {code: thit_heo,    slug: thit-heo}
-  - {code: thit_bo,     slug: thit-bo}
-  - {code: thit_ga,     slug: thit-ga}
-  - {code: hai_san,     slug: ca-tom-muc-ech}
-  - {code: trung,       slug: trung}
-  - {code: rau_cu,      slug: rau-sach}
-  - {code: trai_cay,    slug: trai-cay-tuoi-ngon}
-  - {code: gao,         slug: gao-gao-nep}
-  - {code: mi_an_lien,  slug: mi}
-  - {code: dau_an,      slug: dau-an}
-  - {code: nuoc_mam,    slug: nuoc-mam}
-  - {code: sua_tuoi,    slug: sua-tuoi}
-  - {code: nuoc_ngot,   slug: nuoc-ngot}
-  - {code: snack,       slug: snack}
+lottemart:                      # 17 nhóm cha thực phẩm & đồ uống, ~9.100 sản phẩm (đo 03/12/2026)
+  - {code: rau_cu,       slug: rau-cu-c3,                group: rau_cu}
+  - {code: thit,         slug: thit-c266,                group: thit}
+  - {code: thuy_san,     slug: thuy-san-c495,            group: thuy_san}
+  - {code: trung,        slug: trung-c285,               group: trung}
+  - {code: trai_cay,     slug: trai-cay-c303,            group: trai_cay}
+  - {code: dong_lanh,    slug: thuc-pham-dong-lanh-c167, group: dong_lanh}
+  - {code: gia_vi,       slug: dau-an-gia-vi-c200,       group: gia_vi}
+  - {code: gao_mi,       slug: gao-mi-bun-dau-c186,      group: gao_mi}
+  - {code: do_kho,       slug: thuc-pham-kho-c161,       group: do_kho}
+  - {code: che_pham_sua, slug: che-pham-tu-sua-c143,     group: che_pham_sua}
+  - {code: sua,          slug: sua-c158,                 group: sua}
+  - {code: mon_an_nhanh, slug: mon-an-nhanh-c231,        group: mon_an_nhanh}
+  - {code: banh_keo,     slug: banh-keo-c111,            group: banh_keo}
+  - {code: banh_tuoi,    slug: banh-tuoi-c226,           group: banh_tuoi}
+  - {code: tra_ca_phe,   slug: tra-ca-phe-c140,          group: tra_ca_phe}
+  - {code: do_uong,      slug: do-uong-c122,             group: do_uong}
+  - {code: bo_sung,      slug: thuc-pham-bo-sung-c261,   group: bo_sung}
 
-lottemart:
-  - {code: thit_heo,    slug: thit-heo-c276}
-  - {code: thit_bo,     slug: thit-bo-c267}
-  - {code: thit_ga,     slug: thit-ga-c275}
-  - {code: hai_san,     slug: thuy-san-tuoi-song-c510}
-  - {code: trung,       slug: trung-c285}
-  - {code: rau_cu,      slug: rau-cu-c3}
-  - {code: trai_cay,    slug: trai-cay-c303}
-  - {code: gao,         slug: gao-c584}
-  - {code: mi_an_lien,  slug: mi-an-lien-c191}
-  - {code: dau_an,      slug: dau-an-c201}
-  - {code: nuoc_mam,    slug: nuoc-mam-c594}
-  - {code: sua_tuoi,    slug: sua-tuoi-c560}
-  - {code: nuoc_ngot,   slug: nuoc-ngot-c133}
-  - {code: snack,       slug: banh-snacks-c522}
+bachhoaxanh:                    # danh mục con là đồ ăn uống trong sitemap-cate (86)
+  # Đã bỏ (kiểm tra 03/12): trang trống – hang-dong-mat-khac, mat-ong, rau-cu-hop, siro,
+  # xuc-xich-tiet-trung-lap-xuong; chỉ chứa sản phẩm của danh mục khác – mi-chay,
+  # nuoc-cham-gia-vi-cac-loai, rau-cu-dong-lanh.
+  # rau củ, thịt, thủy sản, trứng, trái cây
+  - {code: rau_sach,                 slug: rau-sach,                 group: rau_cu}
+  - {code: cu,                       slug: cu,                       group: rau_cu}
+  - {code: nam_tuoi,                 slug: nam-tuoi,                 group: rau_cu}
+  - {code: thit_heo,                 slug: thit-heo,                 group: thit}
+  - {code: thit_bo,                  slug: thit-bo,                  group: thit}
+  - {code: thit_ga,                  slug: thit-ga,                  group: thit}
+  - {code: ca_tom_muc_ech,           slug: ca-tom-muc-ech,           group: thuy_san}
+  - {code: trung,                    slug: trung,                    group: trung}
+  - {code: trai_cay_tuoi_ngon,       slug: trai-cay-tuoi-ngon,       group: trai_cay}
+  # đông lạnh, chế biến sẵn
+  - {code: ca_hai_san_dong_lanh,     slug: ca-hai-san-dong-lanh,     group: dong_lanh}
+  - {code: ca_vien_bo_vien,          slug: ca-vien-bo-vien,          group: dong_lanh}
+  - {code: cha_gio,                  slug: cha-gio,                  group: dong_lanh}
+  - {code: xuc_xich,                 slug: xuc-xich,                 group: dong_lanh}
+  - {code: xuc_xich_tuoi,            slug: xuc-xich-tuoi,            group: dong_lanh}
+  - {code: kem,                      slug: kem,                      group: dong_lanh}
+  - {code: thuc_pham_che_bien_san,   slug: thuc-pham-che-bien-san,   group: mon_an_nhanh}
+  - {code: thuc_pham_chay,           slug: thuc-pham-chay,           group: mon_an_nhanh}
+  # gia vị
+  - {code: dau_an,                   slug: dau-an,                   group: gia_vi}
+  - {code: nuoc_mam,                 slug: nuoc-mam,                 group: gia_vi}
+  - {code: nuoc_tuong,               slug: nuoc-tuong,               group: gia_vi}
+  - {code: hat_nem,                  slug: hat-nem,                  group: gia_vi}
+  - {code: muoi_an,                  slug: muoi-an,                  group: gia_vi}
+  - {code: duong,                    slug: duong,                    group: gia_vi}
+  - {code: tieu,                     slug: tieu,                     group: gia_vi}
+  - {code: bot_gia_vi,               slug: bot-gia-vi,               group: gia_vi}
+  - {code: gia_vi_nem_san,           slug: gia-vi-nem-san,           group: gia_vi}
+  - {code: sot_nuoc_cham,            slug: sot-nuoc-cham,            group: gia_vi}
+  - {code: tuong_ot_ca_den,          slug: tuong-ot-ca-den,          group: gia_vi}
+  - {code: tuong_chao,               slug: tuong-chao,               group: gia_vi}
+  - {code: nuoc_cot_dua,             slug: nuoc-cot-dua,             group: gia_vi}
+  # gạo, mì, bún, đậu
+  - {code: gao_gao_nep,              slug: gao-gao-nep,              group: gao_mi}
+  - {code: mi,                       slug: mi,                       group: gao_mi}
+  - {code: mi_kho,                   slug: mi-kho,                   group: gao_mi}
+  - {code: hu_tieu,                  slug: hu-tieu,                  group: gao_mi}
+  - {code: pho,                      slug: pho,                      group: gao_mi}
+  - {code: bun_kho,                  slug: bun-kho,                  group: gao_mi}
+  - {code: mien_kho,                 slug: mien-kho,                 group: gao_mi}
+  - {code: nui_kho,                  slug: nui-kho,                  group: gao_mi}
+  - {code: chao_an_lien,             slug: chao-an-lien,             group: gao_mi}
+  - {code: tokbokki,                 slug: tokbokki,                 group: gao_mi}
+  - {code: banh_trang,               slug: banh-trang,               group: gao_mi}
+  - {code: bot_che_bien_san,         slug: bot-che-bien-san,         group: gao_mi}
+  - {code: dau_cac_loai,             slug: dau-cac-loai,             group: gao_mi}
+  - {code: rong_bien,                slug: rong-bien,                group: gao_mi}
+  # đồ khô, đồ hộp
+  - {code: ca_hop,                   slug: ca-hop,                   group: do_kho}
+  - {code: thit_heo_hop,             slug: thit-heo-hop,             group: do_kho}
+  - {code: do_chua_dua_muoi,         slug: do-chua-dua-muoi,         group: do_kho}
+  - {code: cac_loai_kho_an_lien,     slug: cac-loai-kho-an-lien,     group: do_kho}
+  - {code: do_kho_an_lien_khac,      slug: do-kho-an-lien-khac,      group: do_kho}
+  - {code: cac_loai_hat,             slug: cac-loai-hat,             group: do_kho}
+  - {code: trai_cay_say,             slug: trai-cay-say,             group: do_kho}
+  # sữa, chế phẩm từ sữa
+  - {code: sua_tuoi,                 slug: sua-tuoi,                 group: sua}
+  - {code: sua_dac,                  slug: sua-dac,                  group: sua}
+  - {code: sua_tu_hat,               slug: sua-tu-hat,               group: sua}
+  - {code: sua_trai_cay,             slug: sua-trai-cay,             group: sua}
+  - {code: sua_bot_cong_thuc,        slug: sua-bot-cong-thuc,        group: sua}
+  - {code: sua_chua,                 slug: sua-chua,                 group: che_pham_sua}
+  - {code: sua_chua_an,              slug: sua-chua-an,              group: che_pham_sua}
+  - {code: bo,                       slug: bo,                       group: che_pham_sua}
+  - {code: rau_cau,                  slug: rau-cau,                  group: che_pham_sua}
+  # bánh kẹo, ăn vặt
+  - {code: snack,                    slug: snack,                    group: banh_keo}
+  - {code: banh_quy,                 slug: banh-quy,                 group: banh_keo}
+  - {code: banh_xop,                 slug: banh-xop,                 group: banh_keo}
+  - {code: banh_que,                 slug: banh-que,                 group: banh_keo}
+  - {code: banh_bong_lan,            slug: banh-bong-lan,            group: banh_keo}
+  - {code: banh_gao,                 slug: banh-gao,                 group: banh_keo}
+  - {code: banh_chocopie_kitkat,     slug: banh-chocopie-kitkat,     group: banh_keo}
+  - {code: banh_phong_tom,           slug: banh-phong-tom,           group: banh_keo}
+  - {code: keo_cung,                 slug: keo-cung,                 group: banh_keo}
+  - {code: keo_mem,                  slug: keo-mem,                  group: banh_keo}
+  - {code: singum_keo_cao_su,        slug: singum-keo-cao-su,        group: banh_keo}
+  - {code: socola,                   slug: socola,                   group: banh_keo}
+  - {code: bot_ngu_coc,              slug: bot-ngu-coc,              group: banh_keo}
+  - {code: banh_ngot,                slug: banh-ngot,                group: banh_tuoi}
+  # trà, cà phê, đồ uống
+  - {code: ca_phe_hoa_tan,           slug: ca-phe-hoa-tan,           group: tra_ca_phe}
+  - {code: ca_phe_phin,              slug: ca-phe-phin,              group: tra_ca_phe}
+  - {code: ca_phe_lon,               slug: ca-phe-lon,               group: tra_ca_phe}
+  - {code: tra_kho_tui_loc,          slug: tra-kho-tui-loc,          group: tra_ca_phe}
+  - {code: nuoc_ngot,                slug: nuoc-ngot,                group: do_uong}
+  - {code: nuoc_suoi_khoang,         slug: nuoc-suoi-khoang,         group: do_uong}
+  - {code: nuoc_tang_luc,            slug: nuoc-tang-luc,            group: do_uong}
+  - {code: nuoc_tra,                 slug: nuoc-tra,                 group: do_uong}
+  - {code: nuoc_ep_trai_cay,         slug: nuoc-ep-trai-cay,         group: do_uong}
+  - {code: bia,                      slug: bia,                      group: do_uong}
+  - {code: ruou_ngon_cac_loai,       slug: ruou-ngon-cac-loai,       group: do_uong}
+  - {code: nuoc_yen,                 slug: nuoc-yen,                 group: bo_sung}
 
 lotteria:                       # chuỗi thức ăn nhanh: cả menu là một danh mục, nhóm món ở cột group_name
-  - {code: thuc_an_nhanh, slug: menu}
+  - {code: menu,                     slug: menu,                     group: chuoi_fnb}

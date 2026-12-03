@@ -35,7 +35,9 @@ def _total(text: str) -> int | None:
 def crawl(browser: Browser, slug: str) -> tuple[str, dict]:
     browser.open(page_url(slug), CARD_CSS)
     total = _total(browser.body_text())
-    seen, rounds = browser.scroll_until(CARD_CSS, target=total)
+    # mỗi lần cuộn tải thêm ~50 sản phẩm; nhóm lớn (bánh kẹo ~1.900) cần ~40 lần
+    max_rounds = max(40, (total or 0) // 40 + 10)
+    seen, rounds = browser.scroll_until(CARD_CSS, target=total, max_rounds=max_rounds)
     return browser.html, {"items_seen": seen, "actions": rounds, "offer_count": total}
 
 

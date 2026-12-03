@@ -68,9 +68,16 @@ ensure_raw_tables → list_targets → crawl_site [mỗi web] → parse_load_sit
 
 | Website | Danh mục | Cách tải đủ | Độ phủ |
 |---|---|---|---|
-| Bách Hóa Xanh | 14 | Bấm "Xem thêm" đến khi hết | Web không ghi tổng số |
-| Lotte Mart (kho `vi-nsg`) | 14 | Cuộn đến khi đủ "N sản phẩm" | Tính được |
+| Lotte Mart (kho `vi-nsg`) | 17 nhóm cha thực phẩm & đồ uống (~9.100 sản phẩm) | Cuộn đến khi đủ "N sản phẩm" | Tính được |
+| Bách Hóa Xanh | 86 danh mục con đồ ăn uống (~2.200 sản phẩm) | Bấm "Xem thêm" đến khi hết | Web không ghi tổng số |
 | Lotteria | Menu (9 nhóm món) | Một trang | Web không ghi tổng số |
+
+Cột `category_group` gom danh mục của các web về 17 nhóm chuẩn (thịt, thủy sản, gia vị, gạo mì, bánh kẹo,
+đồ uống...) để so sánh. Một lượt cào đủ mất khoảng 35–40 phút.
+
+Danh mục không tải được (trang trống, hết giờ chờ, không tách được sản phẩm) được ghi `skipped` trong
+`raw._ingestion_log` kèm lý do và bỏ qua, task vẫn thành công; lượt sau thử lại (tối đa 2 lần/ngày).
+Task chỉ báo lỗi khi tất cả danh mục của một website đều không lấy được.
 
 ## Xem dữ liệu (DBeaver)
 

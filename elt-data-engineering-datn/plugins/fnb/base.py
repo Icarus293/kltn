@@ -212,11 +212,21 @@ class Browser:
         if wait > 0:
             time.sleep(wait)
         self._last_open = time.monotonic()
+        from selenium.common.exceptions import TimeoutException
+
         self.driver.get(url)
-        WebDriverWait(self.driver, timeout).until(
-            lambda d: d.find_elements(By.CSS_SELECTOR, wait_css),
-            message=f"không thấy sản phẩm ({wait_css}) trên {url}",
-        )
+        for attempt in (1, 2):  # lần mở đầu tiên của một website đôi khi rất chậm -> tải lại 1 lần
+            try:
+                WebDriverWait(self.driver, timeout).until(
+                    lambda d: d.find_elements(By.CSS_SELECTOR, wait_css),
+                    message=f"không thấy sản phẩm ({wait_css}) trên {url}",
+                )
+                return
+            except TimeoutException:
+                if attempt == 2:
+                    raise
+                time.sleep(PAGE_DELAY)
+                self.driver.refresh()
 
     def count(self, css: str) -> int:
         from selenium.webdriver.common.by import By
@@ -224,15 +234,23 @@ class Browser:
         return len(self.driver.find_elements(By.CSS_SELECTOR, css))
 
     def scroll_until(self, css: str, target: int | None = None, max_rounds: int = 40) -> tuple[int, int]:
-        """Cuộn xuống đáy trang đến khi đủ `target` thẻ hoặc 3 lần liền không tăng."""
+        """Cuộn xuống đáy trang đến khi đủ `target` thẻ, hoặc nhiều lần liền không tăng.
+
+        Không biết tổng số: dừng sau 3 lần liền không tăng. Biết tổng mà chưa đủ (trang tải chậm):
+        kiên nhẫn hơn – cuộn ngược lên một đoạn rồi xuống lại để kích hoạt tải tiếp, dừng sau 8 lần liền."""
         counts = [self.count(css)]
-        rounds = 0
+        rounds, stale = 0, 0
+        patience = 8 if target else 3
         while rounds < max_rounds and not (target and counts[-1] >= target):
+            if stale:
+                self.driver.execute_script("window.scrollBy(0, -1200)")
+                time.sleep(0.5)
             self.driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
             time.sleep(ACTION_PAUSE)
             rounds += 1
             counts.append(self.count(css))
-            if len(counts) >= 4 and counts[-1] == counts[-2] == counts[-3] == counts[-4]:
+            stale = stale + 1 if counts[-1] <= counts[-2] else 0
+            if stale >= patience:
                 break
         return counts[-1], rounds
 
