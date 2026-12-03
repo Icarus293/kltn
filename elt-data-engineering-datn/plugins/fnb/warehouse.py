@@ -51,15 +51,20 @@ CREATE TABLE IF NOT EXISTS raw._ingestion_log (
     rows_loaded     integer,
     coverage_pct    numeric(5,1),
     raw_file        text,
-    status          text        NOT NULL,   -- success | failed
+    status          text        NOT NULL,   -- success | skipped (bỏ qua danh mục, xem cột error)
     error           text
 );
+
+-- nhóm chuẩn dùng chung giữa các website (khai báo `group` trong categories.yaml)
+ALTER TABLE raw.fnb_product_snapshot ADD COLUMN IF NOT EXISTS category_group text;
+ALTER TABLE raw._ingestion_log ADD COLUMN IF NOT EXISTS category_group text;
 """
 
 COLUMNS = [
     "site", "category", "product_id", "snapshot_date", "product_name", "product_url", "price",
     "list_price", "discount_pct", "unit_text", "unit_price_text", "promo_text", "rating",
     "rating_count", "view_count", "sold_qty", "group_name", "store", "payload", "_source_file", "_run_id",
+    "category_group",
 ]
 
 
@@ -69,29 +74,33 @@ def ensure_tables(conn) -> None:
     conn.commit()
 
 
-def categories_done(conn, snapshot_date: date) -> set[tuple[str, str]]:
-    """(website, danh mục) đã có lần thu thập thành công trong ngày."""
+def categories_done(conn, snapshot_date: date, max_skips: int = 2) -> set[tuple[str, str]]:
+    """(website, danh mục) không cần thu thập nữa trong ngày: đã thành công, hoặc đã bị bỏ qua
+    `max_skips` lần (vd. trang trống) – để lượt chạy mỗi giờ không mở đi mở lại trang không có dữ liệu."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT DISTINCT site, category FROM raw._ingestion_log WHERE status = 'success' AND snapshot_date = %s",
-            (snapshot_date,),
+            """
+            SELECT site, category FROM raw._ingestion_log
+            WHERE snapshot_date = %s
+            GROUP BY site, category
+            HAVING bool_or(status = 'success') OR count(*) FILTER (WHERE status = 'skipped') >= %s
+            """,
+            (snapshot_date, max_skips),
         )
         return {(s, c) for s, c in cur.fetchall()}
 
 
-def load_snapshot(conn, result: ParseResult, snapshot_date: date, run_id: str, source_file: str) -> int:
+def load_snapshot(conn, result: ParseResult, snapshot_date: date, run_id: str, source_file: str,
+                  category_group: str | None = None) -> int:
     """Thay thế snapshot của (site, category, ngày) trong một transaction -> chạy lại không trùng."""
+    extra = {"snapshot_date": snapshot_date, "_source_file": source_file, "_run_id": run_id,
+             "category_group": category_group}
     rows = []
     for r in result.records:
         d = asdict(r)
-        rows.append(tuple(
-            Json(d["payload"], dumps=lambda o: json.dumps(o, ensure_ascii=False)) if c == "payload"
-            else snapshot_date if c == "snapshot_date"
-            else source_file if c == "_source_file"
-            else run_id if c == "_run_id"
-            else d[c]
-            for c in COLUMNS
-        ))
+        d["payload"] = Json(d["payload"], dumps=lambda o: json.dumps(o, ensure_ascii=False))
+        d.update(extra)
+        rows.append(tuple(d[c] for c in COLUMNS))
     with conn.cursor() as cur:
         cur.execute(
             "DELETE FROM raw.fnb_product_snapshot WHERE site = %s AND category = %s AND snapshot_date = %s",
@@ -120,14 +129,15 @@ def write_log(conn, *, run_id: str, site: str, category: str, snapshot_date: dat
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO raw._ingestion_log (run_id, site, category, snapshot_date, started_at, crawl_seconds,
-                actions, items_seen, offer_count, rows_extracted, rows_loaded, coverage_pct, raw_file, status, error)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO raw._ingestion_log (run_id, site, category, category_group, snapshot_date, started_at,
+                crawl_seconds, actions, items_seen, offer_count, rows_extracted, rows_loaded, coverage_pct, raw_file,
+                status, error)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
-                run_id, site, category, snapshot_date, started_at, crawl.get("seconds"), crawl.get("actions"),
-                crawl.get("items_seen"), offer, len(result.records) if result else None, rows_loaded, coverage,
-                crawl.get("file"), status, (error or "")[:2000] or None,
+                run_id, site, category, crawl.get("group"), snapshot_date, started_at, crawl.get("seconds"),
+                crawl.get("actions"), crawl.get("items_seen"), offer, len(result.records) if result else None,
+                rows_loaded, coverage, crawl.get("file"), status, (error or "")[:2000] or None,
             ),
         )
     conn.commit()

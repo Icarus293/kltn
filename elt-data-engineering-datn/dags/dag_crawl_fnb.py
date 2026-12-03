@@ -39,8 +39,10 @@ WAREHOUSE_CONN = "postgres_warehouse"
     max_active_runs=1,
     default_args={"retries": 1, "retry_delay": timedelta(minutes=5)},
     params={
-        "categories": Param([], type="array", description="Để trống = tất cả; ví dụ [\"thit_heo\"]"),
-        "sites": Param([], type="array", description="Để trống = tất cả; ví dụ [\"lottemart\"]"),
+        "categories": Param([], type=["null", "array"],
+                            description="Để trống = tất cả danh mục. Mỗi dòng một mã, ví dụ: thit"),
+        "sites": Param([], type=["null", "array"],
+                       description="Để trống = tất cả website. Mỗi dòng một tên: lottemart / bachhoaxanh / lotteria"),
         "force": Param(False, type="boolean", description="True = thu thập lại dù hôm nay đã có dữ liệu"),
     },
     tags=["ingestion", "web", "fnb", "selenium"],
@@ -83,7 +85,7 @@ def crawl_fnb():
                 if (site, c["code"]) in done:
                     skipped += 1
                 else:
-                    chosen.append({"code": c["code"], "slug": c["slug"]})
+                    chosen.append({"code": c["code"], "slug": c["slug"], "group": c.get("group")})
             if chosen:
                 targets.append({"site": site, "categories": chosen})
 
@@ -111,8 +113,8 @@ def crawl_fnb():
             for cat in target["categories"]:
                 started = pendulum.now(VN_TZ)
                 t0 = time.monotonic()
-                entry = {"category": cat["code"], "slug": cat["slug"], "started_at": started.isoformat(),
-                         "url": module.page_url(cat["slug"])}
+                entry = {"category": cat["code"], "slug": cat["slug"], "group": cat.get("group"),
+                         "started_at": started.isoformat(), "url": module.page_url(cat["slug"])}
                 try:
                     html, stats = module.crawl(browser, cat["slug"])
                     entry.update(stats, seconds=round(time.monotonic() - t0, 1))
@@ -125,8 +127,13 @@ def crawl_fnb():
         return {"site": site, "pages": pages}
 
     @task
-    def parse_load_site(crawled: dict, run_id=None) -> list[dict]:
-        """Bước 2 – Load: parse HTML đã lưu, nạp raw.fnb_product_snapshot, ghi raw._ingestion_log."""
+    def parse_load_site(crawled: dict, run_id=None) -> dict:
+        """Bước 2 – Load: parse HTML đã lưu, nạp raw.fnb_product_snapshot, ghi raw._ingestion_log.
+
+        Danh mục không tải được / trang trống / không tách được sản phẩm -> ghi `skipped` kèm lý do rồi chạy
+        tiếp, task vẫn thành công (lượt giờ sau thử lại, tối đa 2 lần bỏ qua mỗi ngày). Task chỉ lỗi khi
+        TẤT CẢ danh mục của website đều không lấy được – dấu hiệu website đổi cấu trúc hoặc chặn truy cập.
+        """
         from airflow.providers.postgres.hooks.postgres import PostgresHook
         from fnb.registry import get_site
         from fnb.storage import load_page
@@ -134,7 +141,7 @@ def crawl_fnb():
 
         site = crawled["site"]
         module = get_site(site)
-        summaries, errors = [], []
+        summaries, skipped = [], []
         with PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_conn() as conn:
             for page in crawled["pages"]:
                 category = page["category"]
@@ -148,15 +155,15 @@ def crawl_fnb():
                     result = module.parse(load_page(page["file"]), category, page["slug"])
                     if not result.records:
                         raise ValueError("không tách được sản phẩm nào (website đổi cấu trúc?)")
-                    loaded = load_snapshot(conn, result, snapshot_date, run_id, page["file"])
+                    loaded = load_snapshot(conn, result, snapshot_date, run_id, page["file"], page.get("group"))
                     if loaded != len(result.records):
                         raise ValueError(f"đối soát lệch: tách {len(result.records)} nhưng nạp {loaded}")
-                except Exception as exc:
+                except Exception as exc:  # bỏ qua danh mục này, không làm hỏng cả task
                     conn.rollback()
-                    msg = f"{type(exc).__name__}: {exc}"
-                    write_log(conn, **log, status="failed", error=msg)
-                    errors.append(f"{category}: {msg}")
-                    print(f"[LỖI] {site}/{category}: {msg}")
+                    msg = f"{type(exc).__name__}: {exc}".strip()
+                    write_log(conn, **log, status="skipped", error=msg)
+                    skipped.append({"site": site, "category": category, "reason": msg[:200]})
+                    print(f"[BỎ QUA] {site}/{category}: {msg}")
                     continue
                 write_log(conn, **log, status="success", result=result, rows_loaded=loaded)
                 s = {"site": site, "category": category, "rows": loaded, "seen": page.get("items_seen"),
@@ -164,19 +171,25 @@ def crawl_fnb():
                      "coverage_pct": result.coverage_pct, "seconds": page.get("seconds")}
                 summaries.append(s)
                 print(s)
-        if errors:
-            raise RuntimeError(f"{site}: {len(errors)} danh mục lỗi -> {errors}")
-        return summaries
+        if skipped and not summaries:
+            raise RuntimeError(f"{site}: không lấy được danh mục nào ({len(skipped)} bị bỏ qua) – "
+                               f"kiểm tra website có đổi cấu trúc / chặn truy cập không. Lý do đầu: {skipped[0]['reason']}")
+        return {"site": site, "loaded": summaries, "skipped": skipped}
 
     @task
-    def summarize(per_site: list[list[dict]] | None = None):
-        rows = [s for site_rows in (per_site or []) if site_rows for s in site_rows]
-        print(f"{'site':12} {'category':14} {'rows':>5} {'seen':>5} {'offers':>6} {'coverage':>9} {'giây':>6}")
+    def summarize(per_site: list[dict] | None = None):
+        results = [r for r in (per_site or []) if r]
+        rows = [s for r in results for s in r["loaded"]]
+        skipped = [s for r in results for s in r["skipped"]]
+        print(f"{'site':12} {'category':28} {'rows':>5} {'seen':>5} {'offers':>6} {'coverage':>9} {'giây':>6}")
         for s in rows:
             cov = f"{s['coverage_pct']}%" if s["coverage_pct"] is not None else "-"
-            print(f"{s['site']:12} {s['category']:14} {s['rows']:>5} {str(s['seen']):>5} "
+            print(f"{s['site']:12} {s['category']:28} {s['rows']:>5} {str(s['seen']):>5} "
                   f"{str(s['offer_count']):>6} {cov:>9} {str(s['seconds']):>6}")
-        print(f"Tổng: {sum(s['rows'] for s in rows)} sản phẩm, {len(rows)} (website, danh mục) thành công")
+        print(f"Tổng: {sum(s['rows'] for s in rows)} sản phẩm, {len(rows)} (website, danh mục) thành công, "
+              f"{len(skipped)} bị bỏ qua")
+        for s in skipped:
+            print(f"[BỎ QUA] {s['site']}/{s['category']}: {s['reason']}")
 
     targets = list_targets()
     ensure_raw_tables() >> targets
