@@ -1,0 +1,14 @@
+version: 2
+
+seeds:
+  - name: seed_category_groups
+    description: "17 nhóm danh mục chuẩn dùng chung giữa các website (khớp `group` trong plugins/fnb/categories.yaml) + nhóm chuỗi F&B."
+    columns:
+      - name: category_group
+        tests: [unique, not_null]
+
+  - name: seed_sites
+    description: "Danh sách website nguồn: tên hiển thị, loại hình, khu vực áp giá."
+    columns:
+      - name: site
+        tests: [unique, not_null]
