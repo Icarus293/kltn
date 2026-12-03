@@ -1,109 +1,362 @@
 # Hệ thống ELT thu thập giá thực phẩm & đồ uống
 
-Thu thập tự động giá sản phẩm từ website siêu thị và chuỗi F&B (Bách Hóa Xanh, Lotte Mart, Lotteria)
-bằng **Selenium**, điều phối bằng **Airflow**, lưu vào **PostgreSQL**; bước biến đổi dùng **dbt**,
-bản sao phân tích là **DuckDB**. Toàn bộ chạy local bằng Docker Compose.
+> Đồ án tốt nghiệp – Ngô Anh Tuấn (2174802010464) · Cập nhật: **04/12/2026**
+>
+> Hệ thống **tự động** thu thập giá sản phẩm hằng ngày từ website siêu thị và chuỗi F&B bằng **Selenium**,
+> điều phối bằng **Airflow**, lưu vào **PostgreSQL**, biến đổi theo **dbt 4 tầng**, chạy toàn bộ bằng **Docker**.
 
-```
-Website ──Selenium──► HTML gốc (data/raw/fnb) ──parse──► PostgreSQL raw ──dbt──► staging ► marts ──► DuckDB ► dashboard
-          └──────────────────────── Airflow DAG crawl_fnb ────────────────────────┘          (đang làm)
-```
-
-## Cấu trúc thư mục
-
-| Đường dẫn | Nội dung |
+| Hạng mục | Trạng thái |
 |---|---|
-| `dags/dag_crawl_fnb.py` | DAG thu thập chính |
-| `dags/dag_smoke_test.py` | DAG kiểm tra môi trường (PostgreSQL, DuckDB, dbt) – chạy tay |
-| `plugins/fnb/` | Mã thu thập: mỗi website một file (`bachhoaxanh.py`, `lottemart.py`, `lotteria.py`) |
-| `plugins/fnb/base.py` | Phần dùng chung: khuôn dữ liệu, đọc robots.txt, điều khiển trình duyệt |
-| `plugins/fnb/categories.yaml` | Website nào thu thập danh mục nào |
-| `plugins/fnb/warehouse.py` | Tạo bảng raw, nạp dữ liệu, ghi nhật ký |
-| `dbt/` | Dự án dbt (staging / intermediate / marts) |
-| `data/raw/fnb/` | HTML gốc theo ngày: `snapshot_date=YYYY-MM-DD/<web>/<danh mục>.html.gz` |
-| `data/duckdb/` | File DuckDB |
-| `docker-compose.yml`, `Dockerfile` | Các container và image Airflow |
-| `.env` (không commit) | Mật khẩu – tạo từ `.env.example` |
+| Hạ tầng Docker (PostgreSQL, Airflow, Selenium) | ✅ Chạy ổn định |
+| **E**xtract + **L**oad: DAG `crawl_fnb` thu thập 3 website, 104 danh mục | ✅ Tự chạy mỗi ngày 05:05 |
+| Dữ liệu raw | ✅ 2 ngày (03/12, 04/12) – ~11.400 dòng/ngày |
+| **T**ransform – dbt tầng **staging** | ✅ 4 model + 2 seed, 31 test đạt |
+| dbt tầng **intermediate**, **marts** | ⏳ Đang làm |
+| `dbt run → dbt test → DuckDB` trong DAG, dashboard | ⏳ Chưa làm |
 
-`data/`, `logs/`, `.env`, `keys/` không đưa lên GitHub.
+---
 
-## Khởi động
+## Mục lục
+1. [Bài toán](#1-bài-toán)
+2. [Kiến trúc tổng thể](#2-kiến-trúc-tổng-thể)
+3. [Hành trình triển khai](#3-hành-trình-triển-khai)
+4. [Hiện trạng chi tiết](#4-hiện-trạng-chi-tiết)
+5. [Đối chiếu yêu cầu của người hướng dẫn](#5-đối-chiếu-yêu-cầu-của-người-hướng-dẫn)
+6. [Việc tiếp theo](#6-việc-tiếp-theo)
+7. [Hướng dẫn vận hành](#7-hướng-dẫn-vận-hành)
+8. [Cấu trúc thư mục](#8-cấu-trúc-thư-mục)
+9. [Thuật ngữ nhanh](#9-thuật-ngữ-nhanh)
+10. [Hạn chế đã biết](#10-hạn-chế-đã-biết)
 
-1. Mở **Docker Desktop**, chờ *Engine running*.
-2. PowerShell:
-   ```powershell
-   cd D:\kltn\elt-data-engineering-datn
-   docker compose up -d      # lần đầu sẽ build image (vài phút)
-   docker compose ps         # 4 container Up: postgres, airflow-scheduler, airflow-webserver, selenium
-   ```
-3. Airflow: <http://localhost:8080> – đăng nhập bằng `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` trong `.env`.
-4. Tắt: `docker compose stop` (hoặc tắt máy). **Không dùng `docker compose down -v`** – lệnh này xóa toàn bộ dữ liệu.
+---
+
+## 1. Bài toán
+
+**Người dùng mục tiêu:** chủ một chuỗi bán lẻ / F&B quy mô nhỏ cần theo dõi giá thị trường để định giá và lên khuyến mãi.
+
+**Câu hỏi hệ thống giúp trả lời** (sau khi xong tầng marts):
+- Cùng một nhóm hàng (thịt, gia vị, đồ uống...) siêu thị nào rẻ hơn, chênh bao nhiêu (theo đơn giá đ/kg, đ/lít)?
+- Mỗi ngày có bao nhiêu sản phẩm đang giảm giá, giảm sâu bao nhiêu, flash sale ra sao?
+- Giá thay đổi thế nào theo ngày (tăng, giảm, bắt đầu / kết thúc khuyến mãi)?
+- Chuỗi thức ăn nhanh định giá combo so với món lẻ thế nào?
+
+**Trọng tâm kỹ thuật:** tự động hóa trọn luồng ELT – không phải khai phá dữ liệu.
+
+---
+
+## 2. Kiến trúc tổng thể
+
+```mermaid
+flowchart LR
+    subgraph WEB["Website nguồn"]
+        BHX["Bách Hóa Xanh"]
+        LOTTE["Lotte Mart"]
+        LTR["Lotteria"]
+    end
+    subgraph DOCKER["Docker Compose (máy local)"]
+        SEL["Selenium<br/>(Chrome)"]
+        subgraph AF["Airflow – DAG crawl_fnb"]
+            C["crawl_site<br/>mở trang, cuộn,<br/>lưu HTML gốc"]
+            P["parse_load_site<br/>tách sản phẩm,<br/>nạp raw"]
+        end
+        HTML[("data/raw/fnb<br/>HTML gốc theo ngày")]
+        subgraph PG["PostgreSQL – database warehouse"]
+            RAW["raw"] --> STG["staging"] --> INT["intermediate"] --> MART["marts"]
+        end
+    end
+    DUCK[("DuckDB")] --> DASH["Dashboard"]
+    WEB -- "HTTP qua Chrome" --> SEL
+    C -- "điều khiển" --> SEL
+    C --> HTML --> P --> RAW
+    MART -. "chưa làm" .-> DUCK
+```
+
+**Luồng 5 bước** (theo định hướng của người hướng dẫn):
+
+| # | Bước | Công cụ | Trạng thái |
+|---|---|---|---|
+| 1 | **Crawl** lúc 05:05, lưu HTML gốc | Airflow + Selenium | ✅ |
+| 2 | **Parse + load** vào tầng raw | Airflow + Python + PostgreSQL | ✅ |
+| 3 | **dbt run** – staging → intermediate → marts | dbt | 🟡 staging xong |
+| 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt | 🟡 có test cho staging |
+| 5 | **Load DuckDB** → dashboard | dbt (target duckdb) | ⏳ |
+
+**Các container:**
 
 | Container | Vai trò | Cổng trên máy |
 |---|---|---|
 | `elt-postgres` | Database `airflow` (lịch sử chạy) + `warehouse` (dữ liệu) | 5433 |
 | `elt-airflow-webserver` | Giao diện Airflow | 8080 |
-| `elt-airflow-scheduler` | Lập lịch và chạy task | – |
-| `elt-selenium` | Chrome điều khiển từ xa | 4444 (xem trình duyệt: 7900) |
+| `elt-airflow-scheduler` | Lập lịch, chạy task (LocalExecutor), chứa cả dbt | – |
+| `elt-selenium` | Chrome điều khiển từ xa (Selenium Grid 4.54) | 4444, xem trình duyệt: 7900 |
 
-## DAG `crawl_fnb`
+---
 
+## 3. Hành trình triển khai
+
+| Thời gian | Giai đoạn | Kết quả |
+|---|---|---|
+| 04/10 | **Dựng hạ tầng** | Docker Compose: Airflow 2.10.5 + PostgreSQL 16 + dbt (venv riêng) + DuckDB; DAG `smoke_test_local_env` kiểm tra kết nối |
+| 10/10 | Đề cương | Đề cương theo mẫu Khoa, tổ chức repo |
+| 18/11 | **Báo cáo giữa kỳ** | Hội đồng góp ý: lấy **dữ liệu web** làm trọng tâm, trình bày cấu trúc từng web và cách xử lý khi bị chặn, tập trung **một mảng** bán lẻ |
+| 19–26/11 | Khảo sát nguồn | Khảo sát 21 website (điện máy, điện thoại, siêu thị): cấu trúc trang, robots.txt, rào cản |
+| 27–29/11 | Thử nghiệm mảng điện máy | Crawler `requests` cho 6 web điện máy, DAG tự chạy hằng ngày (~8.300 sản phẩm/ngày). Hình thành các cơ chế dùng lại về sau: robots.txt, nạp idempotent, nhật ký độ phủ |
+| 02/12 | **Định hướng từ người hướng dẫn** | Selenium là service riêng; luồng 5 task; dbt có lineage; mảng F&B / bán lẻ thực phẩm. Thử Selenium trên 7 web được đề xuất |
+| 03/12 | **Chuyển sang thực phẩm & đồ uống** | Bỏ mảng điện máy. Gộp Selenium vào hệ thống chính; viết `plugins/fnb` + DAG `crawl_fnb` (tách bước crawl / parse). Mở rộng lên **104 danh mục**, ~**11.400 dòng/ngày** |
+| 04/12 | Ổn định + dbt | Danh mục lỗi được **bỏ qua** thay vì làm hỏng cả lượt chạy. Chốt **dbt 4 tầng**, hoàn thành **staging** |
+
+---
+
+## 4. Hiện trạng chi tiết
+
+### 4.1. Nguồn dữ liệu
+
+| Website | Loại | Danh mục | Sản phẩm/ngày | Cách lấy đủ dữ liệu | Độ phủ |
+|---|---|---|---|---|---|
+| **Lotte Mart** (kho `vi-nsg`) | Siêu thị | 17 nhóm cha | ~9.100 (8.431 khác nhau) | Cuộn trang đến khi đủ số "N sản phẩm" web công bố | **100%** cả 17 nhóm |
+| **Bách Hóa Xanh** | Siêu thị | 86 danh mục con | ~2.200 | Bấm "Xem thêm" đến khi hết nút | Web không ghi tổng |
+| **Lotteria** | Chuỗi F&B | 1 menu (9 nhóm món) | 67 món | Mở trang menu, cuộn hết | Web không ghi tổng |
+
+Website đã thử nhưng **không dùng**: The Coffee House (phải nhập địa chỉ mới hiện menu), KFC (trang trắng
+trong Chrome headless), WinMart và Phúc Long (robots.txt cấm `/_next/` – đường dẫn trang cần để hiển thị).
+
+**Vì sao cần Selenium:** HTML ban đầu của cả 3 web **không chứa giá** – dữ liệu chỉ hiện sau khi trình duyệt
+chạy JavaScript (Lotte, Bách Hóa Xanh tải qua API nội bộ; Lotteria là ứng dụng một trang).
+
+**Nguyên tắc thu thập:** đọc robots.txt trước mỗi trang và **tự chặn các request ngầm bị robots.txt cấm**
+(qua Chrome DevTools); nghỉ 3 giây giữa các trang; không đăng nhập; không vượt CAPTCHA; chỉ dữ liệu công khai.
+
+### 4.2. DAG `crawl_fnb`
+
+```mermaid
+flowchart LR
+    A[ensure_raw_tables] --> B[list_targets] --> C["crawl_site [3]<br/>mỗi web 1 task"] --> D["parse_load_site [3]"] --> E[summarize]
 ```
-ensure_raw_tables → list_targets → crawl_site [mỗi web] → parse_load_site [mỗi web] → summarize
-```
 
-| Task | Việc làm |
+| Task | Làm gì |
 |---|---|
-| `ensure_raw_tables` | Tạo bảng raw nếu chưa có |
-| `list_targets` | Đọc `categories.yaml`, bỏ (web, danh mục) đã thu thập hôm nay |
-| `crawl_site` | Selenium mở từng danh mục, cuộn / bấm "Xem thêm" đến khi đủ, lưu HTML gốc |
-| `parse_load_site` | Tách sản phẩm từ HTML đã lưu, nạp lại snapshot trong ngày, ghi nhật ký |
-| `summarize` | In bảng tổng kết |
+| `ensure_raw_tables` | Tạo 2 bảng raw nếu chưa có |
+| `list_targets` | Đọc `categories.yaml`, bỏ (web, danh mục) đã thu thập hôm nay → mỗi web một nhóm việc |
+| `crawl_site` | Selenium mở từng danh mục, tải đủ sản phẩm, **lưu HTML gốc** ra đĩa. Chỉ 1 web chạy cùng lúc (1 trình duyệt) |
+| `parse_load_site` | Đọc HTML đã lưu → tách sản phẩm → **xóa snapshot cũ cùng ngày rồi nạp lại** (chạy lại không trùng) → ghi nhật ký |
+| `summarize` | In bảng tổng kết và danh sách danh mục bị bỏ qua |
 
-- **Lịch** `5 5-23 * * *`: chạy lúc 05:05, sau đó kiểm tra mỗi giờ; mỗi (web, danh mục) chỉ thu thập 1 lần/ngày.
-- **Chạy tay**: nút ▶ → *Trigger DAG w/ config*, ví dụ `{"sites": ["lottemart"], "categories": ["thit_heo"]}`;
-  thu thập lại dù hôm nay đã có: `{"force": true}`.
-- **Thu thập lịch sự**: đọc robots.txt trước mỗi trang và chặn request ngầm bị cấm; nghỉ 3 giây giữa các trang;
-  không đăng nhập, không vượt CAPTCHA.
+- **Lịch** `5 5-23 * * *`: chạy 05:05; các giờ sau chỉ kiểm tra, mỗi (web, danh mục) thu thập **1 lần/ngày**.
+  Máy không bật 24/7 nên ngày nào bật máy là ngày đó có dữ liệu.
+- **Danh mục lỗi** (trang trống, quá giờ chờ, không tách được sản phẩm) → ghi `skipped` kèm lý do, chạy tiếp,
+  task vẫn xanh; thử lại ở lượt sau (tối đa 2 lần/ngày). Task chỉ đỏ khi **toàn bộ** danh mục của một web hỏng.
+- **Thời gian** một lượt đủ: ~35–40 phút (Lotte ~10 phút, Bách Hóa Xanh ~20 phút).
 
-| Website | Danh mục | Cách tải đủ | Độ phủ |
+### 4.3. Dữ liệu tầng raw (PostgreSQL, schema `raw`)
+
+| Bảng | Mỗi dòng là | Cột chính |
+|---|---|---|
+| `fnb_product_snapshot` (23 cột) | 1 sản phẩm × 1 web × 1 ngày | giá bán, giá gốc, % giảm, quy cách, đơn giá web ghi, khuyến mãi, đánh giá, lượt xem, nhóm món, `category_group`, `payload` (JSON gốc) |
+| `_ingestion_log` | 1 lần thu thập 1 (web, danh mục) | thời gian cào, số thẻ thấy, tổng web công bố, số dòng nạp, **độ phủ**, trạng thái, lý do lỗi |
+
+| Ngày | Bách Hóa Xanh | Lotte Mart | Lotteria | Tổng |
+|---|---|---|---|---|
+| 03/12 | 2.214 | 9.129 | 67 | 11.410 |
+| 04/12 | 2.216 | 9.129 | 67 | 11.412 |
+
+`category_group` gom danh mục khác nhau của các web về **17 nhóm chuẩn** (thịt, thủy sản, rau củ, gia vị, gạo mì,
+bánh kẹo, sữa, đồ uống...) để so sánh – ví dụ 14 danh mục gia vị của Bách Hóa Xanh ↔ 1 nhóm "Dầu ăn, gia vị" của Lotte.
+
+### 4.4. dbt – kiến trúc 4 tầng
+
+```mermaid
+flowchart LR
+    subgraph RAW[raw]
+        R1[(fnb_product_snapshot)]
+        R2[(_ingestion_log)]
+    end
+    subgraph STG["staging ✅"]
+        S1[stg_bhx__products]
+        S2[stg_lotte__products]
+        S3[stg_lotteria__menu]
+        S4[stg_ingestion_log]
+    end
+    subgraph SEED["seeds ✅"]
+        D1[seed_category_groups]
+        D2[seed_sites]
+    end
+    subgraph INT["intermediate ⏳"]
+        I1[int_products_unioned]
+        I2[int_products_deduped]
+        I3[int_product_pack_parsed]
+        I4[int_price_changes]
+    end
+    subgraph MART["marts ⏳"]
+        M1[dim_product / dim_site / dim_category / dim_date]
+        M2[fct_price_daily]
+        M3[mart_category_compare]
+        M4[mart_promotion]
+        M5[mart_fnb_menu]
+    end
+    R1 --> S1 & S2 & S3
+    R2 --> S4
+    S1 & S2 --> I1 --> I2 --> I3 --> M2 & M3
+    I2 --> I4 --> M4
+    S3 --> M5
+    D1 & D2 --> M1
+```
+
+| Tầng | Vai trò | Lưu dạng | Trạng thái |
 |---|---|---|---|
-| Lotte Mart (kho `vi-nsg`) | 17 nhóm cha thực phẩm & đồ uống (~9.100 sản phẩm) | Cuộn đến khi đủ "N sản phẩm" | Tính được |
-| Bách Hóa Xanh | 86 danh mục con đồ ăn uống (~2.200 sản phẩm) | Bấm "Xem thêm" đến khi hết | Web không ghi tổng số |
-| Lotteria | Menu (9 nhóm món) | Một trang | Web không ghi tổng số |
+| **raw** | Dữ liệu nguyên trạng do Airflow nạp | bảng | ✅ |
+| **staging** | Làm sạch, đổi tên, ép kiểu; mỗi nguồn 1 model, không join | view, schema `staging` | ✅ 4 model |
+| **intermediate** | Logic nghiệp vụ: gộp 2 siêu thị, loại trùng, **tách quy cách từ tên → đơn giá chuẩn**, so giá với ngày trước | view, schema `intermediate` | ⏳ |
+| **marts** | Bảng cuối cho phân tích / dashboard: dim + fact + mart chủ đề | bảng, schema `marts` | ⏳ |
 
-Cột `category_group` gom danh mục của các web về 17 nhóm chuẩn (thịt, thủy sản, gia vị, gạo mì, bánh kẹo,
-đồ uống...) để so sánh. Một lượt cào đủ mất khoảng 35–40 phút.
+**Staging đã có:**
 
-Danh mục không tải được (trang trống, hết giờ chờ, không tách được sản phẩm) được ghi `skipped` trong
-`raw._ingestion_log` kèm lý do và bỏ qua, task vẫn thành công; lượt sau thử lại (tối đa 2 lần/ngày).
-Task chỉ báo lỗi khi tất cả danh mục của một website đều không lấy được.
-
-## Xem dữ liệu (DBeaver)
-
-Kết nối PostgreSQL: host `localhost`, port `5433`, database `warehouse`,
-user / mật khẩu = `WAREHOUSE_USER` / `WAREHOUSE_PASSWORD` trong `.env`.
-
-| Bảng | Mỗi dòng là |
+| Model | Điểm chính |
 |---|---|
-| `raw.fnb_product_snapshot` | Một sản phẩm, trên một web, trong một ngày (giá, giá gốc, % giảm, quy cách, đơn giá, khuyến mãi, đánh giá, lượt xem, nhóm món, `payload` gốc) |
-| `raw._ingestion_log` | Một lần thu thập (web, danh mục): thời gian cào, số thẻ thấy, tổng web công bố, số dòng nạp, độ phủ, lỗi |
+| `stg_bhx__products` | Quy cách web ghi (`Gói 200g`), đơn giá `19.300đ/kg` → số, flash sale (giới hạn mua, số suất còn lại) |
+| `stg_lotte__products` | Mã vạch (có ở 99,9% sản phẩm), điểm & số đánh giá, lượt xem, mã kho |
+| `stg_lotteria__menu` | Nhóm món, khẩu phần (`2 NGƯỜI` → 2), cờ combo |
+| `stg_ingestion_log` | Theo dõi chất lượng nguồn: độ phủ, thời gian cào, danh mục bị bỏ qua |
 
+Quy ước chung: `product_key = <site>:<product_id>`; giá có hậu tố `_vnd`; không giảm giá thì `discount_pct = 0`.
+
+**Kiểm thử (`dbt test`) – 31 test đạt:** mỗi sản phẩm 1 dòng/ngày/danh mục; giá > 0; giá gốc ≥ giá bán;
+`site` chỉ 3 giá trị hợp lệ; mọi `category_group` có trong seed; nguồn raw không quá 30 giờ chưa cập nhật (`dbt source freshness`).
+
+---
+
+## 5. Đối chiếu yêu cầu của người hướng dẫn
+
+| Yêu cầu (trao đổi 02/12) | Trạng thái | Hiện tại |
+|---|---|---|
+| Tự động hóa luồng ELT trên Docker, điều phối bằng Airflow | ✅ | 4 container, DAG chạy theo lịch |
+| Selenium là service riêng | ✅ | Container `elt-selenium` |
+| Mảng F&B / bán lẻ, người dùng là chuỗi nhỏ | ✅ | Siêu thị thực phẩm + chuỗi thức ăn nhanh |
+| Task 1: crawl lúc 5–6h sáng | ✅ | 05:05 |
+| Task 2: parse dữ liệu thô → load database | ✅ | HTML gốc → `raw.fnb_product_snapshot` |
+| Dữ liệu nhiều, đều đặn | 🟡 | ~11.400 dòng/ngày; cần tích lũy thêm ngày |
+| Nhiều trường để dựng nhiều bảng, nhiều chỉ số | 🟡 | 23 cột; chưa có số lượng đã bán |
+| Task 3: `dbt run`, model có lineage | 🟡 | Staging xong; intermediate, marts đang làm |
+| Task 4: `dbt test` | 🟡 | 31 test cho staging |
+| Task 5: load DuckDB → dashboard | ⏳ | Chưa làm |
+| Giả lập đăng nhập tài khoản cá nhân | ⛔ Không làm | Chỉ lấy dữ liệu công khai |
+
+---
+
+## 6. Việc tiếp theo
+
+| Thời gian | Việc |
+|---|---|
+| 04–06/12 | dbt **intermediate**: gộp 2 siêu thị, loại trùng, tách quy cách → đơn giá chuẩn (đ/kg, đ/lít, đ/gói), biến động giá |
+| 06–08/12 | dbt **marts**: `dim_*`, `fct_price_daily`, `mart_category_compare`, `mart_promotion`, `mart_fnb_menu` + test |
+| 08–09/12 | Nối `dbt run → dbt test → DuckDB` vào DAG; `dbt docs generate` (sơ đồ lineage cho báo cáo) |
+| 09–11/12 | Dashboard tối thiểu (công cụ cần chốt) |
+| 07–13/12 | Viết và nộp **bản nháp** |
+| 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
+
+---
+
+## 7. Hướng dẫn vận hành
+
+### 7.1. Khởi động / tắt
+```powershell
+cd D:\kltn\elt-data-engineering-datn
+docker compose up -d      # lần đầu build image vài phút
+docker compose ps         # 4 container Up: postgres, airflow-scheduler, airflow-webserver, selenium
+docker compose stop       # tắt (hoặc tắt máy) – KHÔNG dùng "docker compose down -v" (xóa sạch dữ liệu)
+```
+Airflow: <http://localhost:8080> – tài khoản `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` trong `.env`.
+
+### 7.2. Đọc giao diện Airflow
+| Màu ô | Nghĩa |
+|---|---|
+| Xanh lá | Thành công |
+| Hồng (skipped) | Bỏ qua vì hôm nay đã đủ dữ liệu – **bình thường** |
+| Nâu nhạt (scheduled) | Đang chờ (ví dụ 2 web chờ web đang cào) |
+| Vàng (up_for_retry) | Lỗi, đang chờ thử lại sau 5 phút |
+| Đỏ / cam | Lỗi / task phía trước lỗi |
+
+Theo dõi tiến độ: bấm ô `crawl_site` → **Mapped Tasks** → chọn web → **Logs** (mỗi danh mục xong có 1 dòng `[OK]`).
+Chạy tay: nút ▶ → *Trigger DAG w/ config*: để trống = tất cả; ô `sites` / `categories` mỗi dòng một giá trị;
+bật `force` để thu thập lại dù hôm nay đã có.
+
+> DAG đang **tắt** thì các task còn lại của lượt đang chạy dở cũng **dừng** – bật lại để chạy tiếp.
+
+### 7.3. Xem dữ liệu (DBeaver)
+Kết nối PostgreSQL: `localhost:5433`, database `warehouse`, user / mật khẩu `WAREHOUSE_USER` / `WAREHOUSE_PASSWORD` trong `.env`.
 ```sql
-select snapshot_date, site, count(*) so_sp
-from raw.fnb_product_snapshot group by 1, 2 order by 1, 2;
+select snapshot_date, site, count(*) from raw.fnb_product_snapshot group by 1, 2 order by 1, 2;   -- số dòng theo ngày, web
+select * from staging.stg_lotte__products order by view_count desc nulls last limit 50;          -- xem tầng staging
+select site, category, status, coverage_pct, error from raw._ingestion_log
+where snapshot_date = current_date order by finished_at desc;                                      -- nhật ký hôm nay
+```
+DBeaver chỉ tải 200 dòng đầu – bấm `200+` ở thanh dưới để đếm tổng.
+
+### 7.4. Chạy dbt
+```powershell
+docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt deps && dbt seed && dbt run -s staging && dbt test -s staging"
+docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source freshness"
+```
+`dbt deps` phải chạy lại sau mỗi lần container khởi động lại (thư viện `dbt_utils` cài vào thư mục tạm).
+
+### 7.5. Thêm danh mục / website
+- **Danh mục:** thêm một dòng `{code, slug, group}` vào `plugins/fnb/categories.yaml`.
+- **Website:** thêm module trong `plugins/fnb/` (có `SITE`, `ORIGIN`, `page_url`, `crawl`, `parse`), đăng ký trong `registry.py`.
+- Sau khi sửa code trong `plugins/`: `docker compose restart airflow-scheduler airflow-webserver`.
+
+---
+
+## 8. Cấu trúc thư mục
+
+```
+elt-data-engineering-datn/
+├── dags/
+│   ├── dag_crawl_fnb.py           DAG thu thập chính (5 task)
+│   └── dag_smoke_test.py          kiểm tra môi trường – chạy tay
+├── plugins/fnb/                   mã thu thập
+│   ├── base.py                    khuôn dữ liệu, robots.txt, điều khiển Selenium
+│   ├── bachhoaxanh.py, lottemart.py, lotteria.py   mỗi web: crawl() + parse()
+│   ├── categories.yaml            web nào – danh mục nào – nhóm chuẩn nào
+│   ├── storage.py                 lưu / đọc HTML gốc
+│   ├── warehouse.py               tạo bảng raw, nạp dữ liệu, ghi nhật ký
+│   └── registry.py                tên web → module
+├── dbt/
+│   ├── models/staging/            ✅ 4 model + _sources.yml + _staging.yml (test)
+│   ├── models/intermediate/       ⏳
+│   ├── models/marts/              ⏳
+│   ├── seeds/                     ✅ seed_category_groups.csv, seed_sites.csv
+│   └── dbt_project.yml            cấu hình 4 tầng
+├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/
+├── docker-compose.yml, Dockerfile, requirements*.txt
+└── .env (không commit)            mật khẩu – tạo từ .env.example
 ```
 
-## Thêm danh mục / website
+---
 
-- **Danh mục**: thêm một dòng `{code, slug}` vào `plugins/fnb/categories.yaml`.
-- **Website**: thêm module trong `plugins/fnb/` (có `SITE`, `ORIGIN`, `page_url`, `crawl`, `parse`),
-  đăng ký trong `registry.py`, thêm khối trong `categories.yaml`.
-- Sau khi sửa code trong `plugins/`: `docker compose restart airflow-scheduler airflow-webserver`
-  (scheduler giữ code cũ trong bộ nhớ).
+## 9. Thuật ngữ nhanh
 
-## Lưu ý vận hành
+| Thuật ngữ | Giải thích ngắn |
+|---|---|
+| **ELT** | Extract (lấy) → Load (nạp nguyên trạng) → Transform (biến đổi trong database). Khác ETL ở chỗ biến đổi **sau** khi nạp, nên dữ liệu gốc luôn còn |
+| **DAG** | Một luồng công việc trong Airflow: các task nối theo thứ tự + lịch chạy |
+| **Task / mapped task** | Một bước trong DAG. `crawl_site [3]` = một task được nhân thành 3 bản, mỗi web một bản |
+| **Snapshot** | Ảnh chụp giá của một ngày. Mỗi ngày một snapshot → so sánh được theo thời gian |
+| **Idempotent** | Chạy lại nhiều lần cho cùng kết quả, không trùng dữ liệu (xóa snapshot cùng ngày rồi nạp lại) |
+| **Độ phủ** | Số sản phẩm lấy được / tổng số website công bố |
+| **Headless browser** | Chrome chạy không giao diện, do Selenium điều khiển |
+| **robots.txt** | File website công bố đường dẫn nào không cho máy tự động truy cập |
+| **dbt model** | Một câu `select` → dbt tạo thành view/bảng |
+| **source() / ref()** | Cách model trỏ tới bảng raw / model khác → dbt tự biết thứ tự chạy và vẽ **lineage** |
+| **Seed** | Bảng tra cứu nhỏ quản lý bằng file CSV (ví dụ danh sách 17 nhóm danh mục) |
+| **dbt test** | Kiểm tra dữ liệu tự động: không trùng, không rỗng, giá > 0, quan hệ giữa các bảng... |
+| **Lineage** | Sơ đồ bảng nào được tạo từ bảng nào (upstream / downstream) |
 
-- DAG đang **tắt** thì các task còn lại của lượt đang chạy dở cũng **dừng** (ô màu nâu `scheduled`) – bật DAG lại để chạy tiếp.
-- Ngày nào không bật Docker thì ngày đó không có dữ liệu; giá trên web không lấy bù được.
-- `elt-selenium` chiếm khoảng 1 GB RAM khi chạy; chỉ mở được 1 trình duyệt cùng lúc.
+---
+
+## 10. Hạn chế đã biết
+
+- **Mới có 2 ngày dữ liệu**; ngày máy tắt không lấy bù được (web chỉ hiển thị giá hiện tại).
+- **Không có số lượng đã bán** ở cả 3 web; Lotte có lượt xem và đánh giá (thể hiện mức độ quan tâm).
+- **Giá theo khu vực:** Lotte áp giá kho `vi-nsg`; Bách Hóa Xanh là giá mặc định của web (chưa chọn vị trí giao).
+- **Quy cách chưa chuẩn hóa:** Lotte ghi trong tên sản phẩm (`Thùng 24 lon 330ml`) – sẽ tách ở tầng intermediate.
+- **Trùng nhóm:** ~700 sản phẩm Lotte nằm ở 2 nhóm cha – sẽ loại trùng ở tầng intermediate.
+- Tên món Lotteria hiển thị không dấu / tiếng Anh theo đúng website.
