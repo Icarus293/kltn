@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: int_products_unioned
+    description: "Sản phẩm 2 siêu thị (Bách Hóa Xanh, Lotte Mart) gộp về cùng cấu trúc cột."
+    columns:
+      - name: site
+        tests:
+          - accepted_values:
+              values: ["bachhoaxanh", "lottemart"]
+
+  - name: int_products_deduped
+    description: "Mỗi sản phẩm một dòng mỗi ngày; sản phẩm thuộc nhiều danh mục giữ danh sách ở all_category_codes."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+    columns:
+      - name: category_count
+        description: "Số danh mục chứa sản phẩm trong ngày (Lotte có sản phẩm nằm ở 2 nhóm cha)."
+
+  - name: int_product_pack_parsed
+    description: >
+      Quy cách tách từ chữ (BHX: quy cách web ghi; Lotte: tên sản phẩm) và đơn giá chuẩn:
+      đ/kg (khối lượng), đ/lít (thể tích), đ/đơn vị (đếm được).
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+      - dbt_utils.expression_is_true:
+          expression: "std_unit_price_vnd > 0"
+          config:
+            where: "std_unit_price_vnd is not null"
+    columns:
+      - name: measure_type
+        description: "weight | volume | count | null (không tách được quy cách)."
+        tests:
+          - accepted_values:
+              values: ["weight", "volume", "count"]
+      - name: std_unit_price_vnd
+        description: "Đơn giá chuẩn (VND) theo std_unit."
+
+  - name: int_price_changes
+    description: "Biến động giá và khuyến mãi của từng sản phẩm so với lần thu thập trước."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+    columns:
+      - name: price_change_type
+        tests:
+          - accepted_values:
+              values: ["moi_xuat_hien", "tang_gia", "giam_gia", "khong_doi"]

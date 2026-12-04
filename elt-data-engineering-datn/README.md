@@ -11,7 +11,7 @@
 | **E**xtract + **L**oad: DAG `crawl_fnb` thu thập 3 website, 104 danh mục | ✅ Tự chạy mỗi ngày 05:05 |
 | Dữ liệu raw | ✅ 2 ngày (03/12, 04/12) – ~11.400 dòng/ngày |
 | **T**ransform – dbt tầng **staging** | ✅ 4 model + 2 seed, 31 test đạt |
-| dbt tầng **intermediate**, **marts** | ⏳ Đang làm |
+| dbt tầng **intermediate** (4 model) và **marts** (9 bảng) | ✅ Tổng 70 test đạt + 1 cảnh báo |
 | `dbt run → dbt test → DuckDB` trong DAG, dashboard | ⏳ Chưa làm |
 
 ---
@@ -34,7 +34,7 @@
 
 **Người dùng mục tiêu:** chủ một chuỗi bán lẻ / F&B quy mô nhỏ cần theo dõi giá thị trường để định giá và lên khuyến mãi.
 
-**Câu hỏi hệ thống giúp trả lời** (sau khi xong tầng marts):
+**Câu hỏi hệ thống giúp trả lời** (đã có bảng ở tầng marts):
 - Cùng một nhóm hàng (thịt, gia vị, đồ uống...) siêu thị nào rẻ hơn, chênh bao nhiêu (theo đơn giá đ/kg, đ/lít)?
 - Mỗi ngày có bao nhiêu sản phẩm đang giảm giá, giảm sâu bao nhiêu, flash sale ra sao?
 - Giá thay đổi thế nào theo ngày (tăng, giảm, bắt đầu / kết thúc khuyến mãi)?
@@ -77,8 +77,8 @@ flowchart LR
 |---|---|---|---|
 | 1 | **Crawl** lúc 05:05, lưu HTML gốc | Airflow + Selenium | ✅ |
 | 2 | **Parse + load** vào tầng raw | Airflow + Python + PostgreSQL | ✅ |
-| 3 | **dbt run** – staging → intermediate → marts | dbt | 🟡 staging xong |
-| 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt | 🟡 có test cho staging |
+| 3 | **dbt run** – staging → intermediate → marts | dbt | 🟡 đủ 4 tầng, đang chạy tay |
+| 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt | 🟡 có test cả 3 tầng, đang chạy tay |
 | 5 | **Load DuckDB** → dashboard | dbt (target duckdb) | ⏳ |
 
 **Các container:**
@@ -103,7 +103,7 @@ flowchart LR
 | 27–29/11 | Thử nghiệm mảng điện máy | Crawler `requests` cho 6 web điện máy, DAG tự chạy hằng ngày (~8.300 sản phẩm/ngày). Hình thành các cơ chế dùng lại về sau: robots.txt, nạp idempotent, nhật ký độ phủ |
 | 02/12 | **Định hướng từ người hướng dẫn** | Selenium là service riêng; luồng 5 task; dbt có lineage; mảng F&B / bán lẻ thực phẩm. Thử Selenium trên 7 web được đề xuất |
 | 03/12 | **Chuyển sang thực phẩm & đồ uống** | Bỏ mảng điện máy. Gộp Selenium vào hệ thống chính; viết `plugins/fnb` + DAG `crawl_fnb` (tách bước crawl / parse). Mở rộng lên **104 danh mục**, ~**11.400 dòng/ngày** |
-| 04/12 | Ổn định + dbt | Danh mục lỗi được **bỏ qua** thay vì làm hỏng cả lượt chạy. Chốt **dbt 4 tầng**, hoàn thành **staging** |
+| 04/12 | Ổn định + dbt | Danh mục lỗi được **bỏ qua** thay vì làm hỏng cả lượt chạy. Chốt **dbt 4 tầng**, hoàn thành **staging**, **intermediate** (tách quy cách → đơn giá chuẩn) và **marts** (mô hình hình sao + bảng tổng hợp) |
 
 ---
 
@@ -180,24 +180,29 @@ flowchart LR
         D1[seed_category_groups]
         D2[seed_sites]
     end
-    subgraph INT["intermediate ⏳"]
+    subgraph INT["intermediate ✅"]
         I1[int_products_unioned]
         I2[int_products_deduped]
         I3[int_product_pack_parsed]
         I4[int_price_changes]
     end
-    subgraph MART["marts ⏳"]
-        M1[dim_product / dim_site / dim_category / dim_date]
+    subgraph MART["marts ✅"]
+        M1[dim_site / dim_category / dim_date]
+        M0[dim_product]
         M2[fct_price_daily]
         M3[mart_category_compare]
         M4[mart_promotion]
         M5[mart_fnb_menu]
+        M6[mart_crawl_quality]
     end
     R1 --> S1 & S2 & S3
     R2 --> S4
-    S1 & S2 --> I1 --> I2 --> I3 --> M2 & M3
-    I2 --> I4 --> M4
+    S1 & S2 --> I1 --> I2 --> I3 --> I4
+    I3 --> M0 & M2
+    I4 --> M2
+    M2 --> M3 & M4
     S3 --> M5
+    S4 --> M6
     D1 & D2 --> M1
 ```
 
@@ -205,8 +210,8 @@ flowchart LR
 |---|---|---|---|
 | **raw** | Dữ liệu nguyên trạng do Airflow nạp | bảng | ✅ |
 | **staging** | Làm sạch, đổi tên, ép kiểu; mỗi nguồn 1 model, không join | view, schema `staging` | ✅ 4 model |
-| **intermediate** | Logic nghiệp vụ: gộp 2 siêu thị, loại trùng, **tách quy cách từ tên → đơn giá chuẩn**, so giá với ngày trước | view, schema `intermediate` | ⏳ |
-| **marts** | Bảng cuối cho phân tích / dashboard: dim + fact + mart chủ đề | bảng, schema `marts` | ⏳ |
+| **intermediate** | Logic nghiệp vụ: gộp 2 siêu thị, loại trùng, **tách quy cách từ tên → đơn giá chuẩn**, so giá với ngày trước | view, schema `intermediate` | ✅ 4 model |
+| **marts** | Bảng cuối cho phân tích / dashboard: dim + fact + mart chủ đề | bảng, schema `marts` | ✅ 9 bảng |
 
 **Staging đã có:**
 
@@ -222,6 +227,49 @@ Quy ước chung: `product_key = <site>:<product_id>`; giá có hậu tố `_vnd
 **Kiểm thử (`dbt test`) – 31 test đạt:** mỗi sản phẩm 1 dòng/ngày/danh mục; giá > 0; giá gốc ≥ giá bán;
 `site` chỉ 3 giá trị hợp lệ; mọi `category_group` có trong seed; nguồn raw không quá 30 giờ chưa cập nhật (`dbt source freshness`).
 
+**Intermediate đã có:**
+
+| Model | Điểm chính |
+|---|---|
+| `int_products_unioned` | Gộp Bách Hóa Xanh + Lotte Mart về cùng cấu trúc cột (Lotteria đi nhánh riêng) |
+| `int_products_deduped` | Mỗi sản phẩm 1 dòng/ngày; ~700 sản phẩm Lotte nằm ở 2 nhóm cha được giữ danh sách nhóm |
+| `int_product_pack_parsed` | **Tách quy cách → đơn giá chuẩn** đ/kg, đ/lít, đ/đơn vị (theo giá bán và giá gốc). Tách được **98,7%** (BHX) / **98,8%** (Lotte) |
+| `int_price_changes` | So với lần thu thập trước của chính sản phẩm: tăng / giảm giá, bắt đầu / hết khuyến mãi |
+
+Quy tắc tách quy cách (rút ra từ dữ liệu thực tế):
+
+| Cách ghi | Hiểu là | Kết quả |
+|---|---|---|
+| `Lốc 24 Lon … 320ml`, `4 hộp 180ml` | Số bao bì **đứng trước** khối lượng → nhân | 7.680ml |
+| `Hộp 272g (16 gói)` | Số bao bì **đứng sau** → khối lượng đã là tổng | 272g |
+| `18G x 12 Gói`, `12 Gói x 5G` | Ghi rõ khối lượng × số lượng → ưu tiên | 216g, 60g |
+| `216g (Gói 12 cái)` | Số miếng / cái bên trong → không nhân | 216g |
+| `3 thùng 24 chai 500ml` | Thêm hệ số thùng / lốc | 36 lít |
+| `Hộp 30 trứng` | Tính theo quả | đ/quả |
+| `Bia 1664 lon`, `Nui Số 73` | Số trong tên thương hiệu → bỏ (chỉ nhận 1–100, bỏ "số N") | 330ml, 500g |
+
+Kiểm tra chéo với đơn giá đ/kg Bách Hóa Xanh ghi sẵn trên web: **khớp 141/154 (91,6%)** trong sai số 5%
+(test `assert_bhx_unit_price_matches_web`, mức cảnh báo – phần lệch là thịt / rau bán theo khối lượng gần đúng).
+Phát hiện thêm: Bách Hóa Xanh tính đơn giá lúc theo giá gốc (rau củ), lúc theo giá flash sale (thịt).
+
+**Marts đã có** (mô hình hình sao + bảng tổng hợp sẵn cho dashboard):
+
+| Bảng | Mỗi dòng là | Dùng để |
+|---|---|---|
+| `dim_site`, `dim_category`, `dim_date` | web / nhóm danh mục / ngày | Bảng mô tả; `dim_date.has_data` cho biết ngày đó có thu thập |
+| `dim_product` | 1 sản phẩm siêu thị | Thuộc tính mới nhất, quy cách, ngày xuất hiện đầu / cuối, `is_active` |
+| `fct_price_daily` | sản phẩm × ngày | Giá, giảm giá, đơn giá chuẩn, biến động so với lần trước |
+| `mart_category_compare` | ngày × siêu thị × nhóm | Số sản phẩm, % đang giảm giá, đơn giá **trung vị** đ/kg, đ/lít, số sản phẩm đổi giá |
+| `mart_promotion` | ngày × sản phẩm đang giảm | Mức giảm, bậc giảm, ngày bắt đầu đợt, số lần thu thập liên tiếp còn giảm |
+| `mart_fnb_menu` | ngày × món Lotteria | Combo / món lẻ, khẩu phần, giá mỗi người, biến động giá |
+| `mart_crawl_quality` | ngày × web | Danh mục thành công / bỏ qua / lỗi, số dòng nạp, độ phủ, thời gian cào |
+
+Ví dụ số liệu ngày 04/12: thịt – Bách Hóa Xanh trung vị **101.000đ/kg** (73% sản phẩm đang giảm giá), Lotte Mart
+**225.000đ/kg** (15%); rau củ – 40.000đ/kg so với 119.000đ/kg.
+
+**Kiểm thử – `dbt test` toàn bộ: 70 test đạt + 1 cảnh báo.** Riêng intermediate: 7 test + 1 kiểm tra chéo (cảnh báo);
+marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá bán, số sản phẩm giảm giá ≤ tổng...).
+
 ---
 
 ## 5. Đối chiếu yêu cầu của người hướng dẫn
@@ -235,8 +283,8 @@ Quy ước chung: `product_key = <site>:<product_id>`; giá có hậu tố `_vnd
 | Task 2: parse dữ liệu thô → load database | ✅ | HTML gốc → `raw.fnb_product_snapshot` |
 | Dữ liệu nhiều, đều đặn | 🟡 | ~11.400 dòng/ngày; cần tích lũy thêm ngày |
 | Nhiều trường để dựng nhiều bảng, nhiều chỉ số | 🟡 | 23 cột; chưa có số lượng đã bán |
-| Task 3: `dbt run`, model có lineage | 🟡 | Staging xong; intermediate, marts đang làm |
-| Task 4: `dbt test` | 🟡 | 31 test cho staging |
+| Task 3: `dbt run`, model có lineage | 🟡 | Đủ 4 tầng (17 model); chưa nối vào DAG |
+| Task 4: `dbt test` | 🟡 | 70 test + 1 cảnh báo; chưa nối vào DAG |
 | Task 5: load DuckDB → dashboard | ⏳ | Chưa làm |
 | Giả lập đăng nhập tài khoản cá nhân | ⛔ Không làm | Chỉ lấy dữ liệu công khai |
 
@@ -246,9 +294,8 @@ Quy ước chung: `product_key = <site>:<product_id>`; giá có hậu tố `_vnd
 
 | Thời gian | Việc |
 |---|---|
-| 04–06/12 | dbt **intermediate**: gộp 2 siêu thị, loại trùng, tách quy cách → đơn giá chuẩn (đ/kg, đ/lít, đ/gói), biến động giá |
-| 06–08/12 | dbt **marts**: `dim_*`, `fct_price_daily`, `mart_category_compare`, `mart_promotion`, `mart_fnb_menu` + test |
-| 08–09/12 | Nối `dbt run → dbt test → DuckDB` vào DAG; `dbt docs generate` (sơ đồ lineage cho báo cáo) |
+| 04/12 ✅ | dbt **intermediate** + **marts** |
+| 05–06/12 | Nối `dbt run → dbt test → DuckDB` vào DAG; `dbt docs generate` (sơ đồ lineage cho báo cáo) |
 | 09–11/12 | Dashboard tối thiểu (công cụ cần chốt) |
 | 07–13/12 | Viết và nộp **bản nháp** |
 | 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
@@ -286,6 +333,7 @@ Kết nối PostgreSQL: `localhost:5433`, database `warehouse`, user / mật kh�
 ```sql
 select snapshot_date, site, count(*) from raw.fnb_product_snapshot group by 1, 2 order by 1, 2;   -- số dòng theo ngày, web
 select * from staging.stg_lotte__products order by view_count desc nulls last limit 50;          -- xem tầng staging
+select * from marts.mart_category_compare order by snapshot_date desc, sort_order, site;          -- so sánh siêu thị theo nhóm
 select site, category, status, coverage_pct, error from raw._ingestion_log
 where snapshot_date = current_date order by finished_at desc;                                      -- nhật ký hôm nay
 ```
@@ -293,7 +341,7 @@ DBeaver chỉ tải 200 dòng đầu – bấm `200+` ở thanh dưới để đ
 
 ### 7.4. Chạy dbt
 ```powershell
-docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt deps && dbt seed && dbt run -s staging && dbt test -s staging"
+docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt deps && dbt seed && dbt run && dbt test"
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source freshness"
 ```
 `dbt deps` phải chạy lại sau mỗi lần container khởi động lại (thư viện `dbt_utils` cài vào thư mục tạm).
@@ -321,8 +369,9 @@ elt-data-engineering-datn/
 │   └── registry.py                tên web → module
 ├── dbt/
 │   ├── models/staging/            ✅ 4 model + _sources.yml + _staging.yml (test)
-│   ├── models/intermediate/       ⏳
-│   ├── models/marts/              ⏳
+│   ├── models/intermediate/       ✅ 4 model + _intermediate.yml
+│   ├── models/marts/              ✅ 9 bảng + _marts.yml
+│   ├── tests/                     test kiểm tra chéo đơn giá với web
 │   ├── seeds/                     ✅ seed_category_groups.csv, seed_sites.csv
 │   └── dbt_project.yml            cấu hình 4 tầng
 ├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/
@@ -357,6 +406,6 @@ elt-data-engineering-datn/
 - **Mới có 2 ngày dữ liệu**; ngày máy tắt không lấy bù được (web chỉ hiển thị giá hiện tại).
 - **Không có số lượng đã bán** ở cả 3 web; Lotte có lượt xem và đánh giá (thể hiện mức độ quan tâm).
 - **Giá theo khu vực:** Lotte áp giá kho `vi-nsg`; Bách Hóa Xanh là giá mặc định của web (chưa chọn vị trí giao).
-- **Quy cách chưa chuẩn hóa:** Lotte ghi trong tên sản phẩm (`Thùng 24 lon 330ml`) – sẽ tách ở tầng intermediate.
-- **Trùng nhóm:** ~700 sản phẩm Lotte nằm ở 2 nhóm cha – sẽ loại trùng ở tầng intermediate.
+- **Tách quy cách chưa trọn:** ~1,2% sản phẩm không có khối lượng trong tên / quy cách, hoặc ghi kiểu hiếm (`Lot 100 Gói 150G`).
+- **Chưa ghép được cùng một sản phẩm giữa 2 siêu thị:** Bách Hóa Xanh không có mã vạch, tên ghi khác nhau → hiện so theo nhóm, dùng đơn giá trung vị.
 - Tên món Lotteria hiển thị không dấu / tiếng Anh theo đúng website.
