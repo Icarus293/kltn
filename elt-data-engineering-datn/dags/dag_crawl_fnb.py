@@ -6,6 +6,7 @@ Luồng (mỗi website một nhánh song song về mặt logic):
                                          (Selenium, lưu HTML gốc)   (tách sản phẩm, nạp raw, ghi log)
                                                                                    └-> has_new_data -> dbt_seed
                                                      -> dbt_run -> dbt_test -> dbt_docs_generate
+                                                                           └-> load_duckdb (marts -> fnb_marts.duckdb)
 - crawl_site: mở từng danh mục trên service selenium, cuộn / bấm "Xem thêm" đến khi đủ, lưu HTML gốc vào
   data/raw/fnb/snapshot_date=YYYY-MM-DD/<site>/<category>.html.gz. Chỉ 1 website cào cùng lúc vì
   selenium standalone có 1 phiên trình duyệt.
@@ -38,6 +39,9 @@ CATEGORIES_FILE = os.path.join(os.path.dirname(__file__), "..", "plugins", "fnb"
 WAREHOUSE_CONN = "postgres_warehouse"
 # dbt cài package (dbt_utils) vào /tmp -> mất khi container khởi động lại: chỉ cài khi chưa có
 DBT = "cd $DBT_PROJECT_DIR && ([ -d /tmp/dbt_packages/dbt_utils ] || dbt deps) && dbt"
+# File DuckDB cho dashboard (tách khỏi replica.duckdb của DAG smoke test)
+DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "/opt/airflow/data/duckdb/x")),
+                                 "fnb_marts.duckdb")
 
 
 @dag(
@@ -215,6 +219,24 @@ def crawl_fnb():
         print(f"Lượt {run_id}: {n} (website, danh mục) nạp thành công")
         return n > 0
 
+    @task(retries=3, retry_delay=timedelta(seconds=30))
+    def load_duckdb():
+        """Bước 5 – chép tầng marts (đã qua dbt_test) sang file DuckDB cho dashboard đọc.
+
+        Retry: file DuckDB đang bị chương trình khác mở (vd. DBeaver) thì không thay được -> thử lại.
+        """
+        from airflow.providers.postgres.hooks.postgres import PostgresHook
+        from fnb.replica import export_schema
+
+        c = PostgresHook.get_connection(WAREHOUSE_CONN)
+        counts = export_schema(
+            dict(host=c.host, port=c.port or 5432, dbname=c.schema, user=c.login, password=c.password),
+            DUCKDB_MARTS_PATH,
+        )
+        for t, n in counts.items():
+            print(f"marts.{t:24} {n:>8} dòng")
+        print(f"Đã ghi {len(counts)} bảng vào {DUCKDB_MARTS_PATH}")
+
     targets = list_targets()
     ensure_raw_tables() >> targets
     crawled = crawl_site.expand(target=targets)
@@ -226,7 +248,7 @@ def crawl_fnb():
     dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run", execution_timeout=timedelta(minutes=30))
     dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test", execution_timeout=timedelta(minutes=30))
     dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate")
-    loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> dbt_docs
+    loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> [dbt_docs, load_duckdb()]
 
 
 crawl_fnb()
