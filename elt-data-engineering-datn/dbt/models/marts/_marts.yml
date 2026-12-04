@@ -1,0 +1,110 @@
+version: 2
+
+# Tầng marts: mô hình hình sao (dim_* + fct_price_daily) và các bảng tổng hợp sẵn cho dashboard.
+models:
+  - name: dim_site
+    description: "Website nguồn: tên hiển thị, loại hình (siêu thị / chuỗi F&B), khu vực giá."
+    columns:
+      - name: site
+        tests: [unique, not_null]
+
+  - name: dim_category
+    description: "Nhóm danh mục chuẩn dùng chung giữa các website."
+    columns:
+      - name: category_group
+        tests: [unique, not_null]
+
+  - name: dim_date
+    description: "Lịch ngày từ lần thu thập đầu tiên; has_data = ngày đó có dữ liệu."
+    columns:
+      - name: date_day
+        tests: [unique, not_null]
+
+  - name: dim_product
+    description: "Sản phẩm siêu thị, thuộc tính theo lần thu thập mới nhất; first/last_seen_date, is_active."
+    columns:
+      - name: product_key
+        tests: [unique, not_null]
+      - name: site
+        tests:
+          - relationships:
+              to: ref('dim_site')
+              field: site
+      - name: category_group
+        tests:
+          - relationships:
+              to: ref('dim_category')
+              field: category_group
+
+  - name: fct_price_daily
+    description: "Giá mỗi sản phẩm siêu thị mỗi ngày thu thập, kèm đơn giá chuẩn và biến động so với lần trước."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+      - dbt_utils.expression_is_true:
+          expression: "list_price_vnd >= price_vnd"
+    columns:
+      - name: product_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_product')
+              field: product_key
+      - name: snapshot_date
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: site
+        tests:
+          - relationships:
+              to: ref('dim_site')
+              field: site
+      - name: category_group
+        tests:
+          - relationships:
+              to: ref('dim_category')
+              field: category_group
+
+  - name: mart_category_compare
+    description: "So sánh siêu thị theo nhóm danh mục mỗi ngày: số sản phẩm, khuyến mãi, đơn giá trung vị, đổi giá."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, site, category_group]
+      - dbt_utils.expression_is_true:
+          expression: "discounted_count <= product_count"
+
+  - name: mart_promotion
+    description: "Sản phẩm đang khuyến mãi mỗi ngày, mức giảm, ngày bắt đầu đợt và số lần thu thập liên tiếp còn giảm."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+      - dbt_utils.expression_is_true:
+          expression: "discount_pct > 0"
+      - dbt_utils.expression_is_true:
+          expression: "promo_start_date <= snapshot_date"
+    columns:
+      - name: discount_tier
+        tests:
+          - accepted_values:
+              values: ["1. dưới 10%", "2. 10–29%", "3. 30–49%", "4. từ 50%"]
+
+  - name: mart_fnb_menu
+    description: "Menu Lotteria theo ngày: combo, khẩu phần, giá mỗi người, biến động giá."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+    columns:
+      - name: price_change_type
+        tests:
+          - accepted_values:
+              values: ["moi_xuat_hien", "tang_gia", "giam_gia", "khong_doi"]
+
+  - name: mart_crawl_quality
+    description: "Chất lượng thu thập mỗi ngày theo website: danh mục thành công / bỏ qua / lỗi, dòng nạp, độ phủ."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, site]
+      - dbt_utils.expression_is_true:
+          expression: "success_count + skipped_count + failed_count = category_count"
