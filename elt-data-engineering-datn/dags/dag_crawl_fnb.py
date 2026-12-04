@@ -4,6 +4,8 @@ Thu thập giá thực phẩm & đồ uống (siêu thị + chuỗi F&B) bằng 
 Luồng (mỗi website một nhánh song song về mặt logic):
     ensure_raw_tables -> list_targets -> crawl_site[website]      -> parse_load_site[website] -> summarize
                                          (Selenium, lưu HTML gốc)   (tách sản phẩm, nạp raw, ghi log)
+                                                                                   └-> has_new_data -> dbt_seed
+                                                     -> dbt_run -> dbt_test -> dbt_docs_generate
 - crawl_site: mở từng danh mục trên service selenium, cuộn / bấm "Xem thêm" đến khi đủ, lưu HTML gốc vào
   data/raw/fnb/snapshot_date=YYYY-MM-DD/<site>/<category>.html.gz. Chỉ 1 website cào cùng lúc vì
   selenium standalone có 1 phiên trình duyệt.
@@ -15,6 +17,10 @@ Lịch: bắt đầu 05:05, sau đó kiểm tra mỗi giờ đến 23:05. Mỗi 
 danh mục đã thành công trong ngày được bỏ qua; danh mục lỗi được thử lại ở lượt sau. Máy không bật 24/7 nên
 ngày nào bật máy (từ 5h) là ngày đó có dữ liệu.
 
+Bước Transform (dbt, staging -> intermediate -> marts) chỉ chạy khi lượt này nạp được dữ liệu mới
+(has_new_data); các lượt kiểm tra mỗi giờ không có gì mới thì bỏ qua. Một website hỏng toàn bộ vẫn không
+chặn dbt chạy trên dữ liệu của các website còn lại. dbt_test lỗi -> task đỏ, không sinh tài liệu lineage.
+
 Trigger tay một phần: {"sites": ["lottemart"], "categories": ["thit_heo"]}; thu thập lại: {"force": true}
 """
 
@@ -25,10 +31,13 @@ from datetime import timedelta
 import pendulum
 from airflow.decorators import dag, task
 from airflow.models.param import Param
+from airflow.operators.bash import BashOperator
 
 VN_TZ = "Asia/Ho_Chi_Minh"
 CATEGORIES_FILE = os.path.join(os.path.dirname(__file__), "..", "plugins", "fnb", "categories.yaml")
 WAREHOUSE_CONN = "postgres_warehouse"
+# dbt cài package (dbt_utils) vào /tmp -> mất khi container khởi động lại: chỉ cài khi chưa có
+DBT = "cd $DBT_PROJECT_DIR && ([ -d /tmp/dbt_packages/dbt_utils ] || dbt deps) && dbt"
 
 
 @dag(
@@ -191,10 +200,33 @@ def crawl_fnb():
         for s in skipped:
             print(f"[BỎ QUA] {s['site']}/{s['category']}: {s['reason']}")
 
+    @task.short_circuit(trigger_rule="all_done")
+    def has_new_data(run_id=None) -> bool:
+        """Cổng vào bước Transform: chạy dbt khi lượt này nạp thành công ít nhất 1 (website, danh mục).
+
+        trigger_rule=all_done: đợi mọi website parse xong, kể cả khi một website lỗi toàn bộ.
+        Trả False (không có gì mới, vd. lượt kiểm tra mỗi giờ) -> bỏ qua toàn bộ task dbt phía sau.
+        """
+        from airflow.providers.postgres.hooks.postgres import PostgresHook
+
+        n = PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_first(
+            "select count(*) from raw._ingestion_log where run_id = %s and status = 'success'", parameters=(run_id,)
+        )[0]
+        print(f"Lượt {run_id}: {n} (website, danh mục) nạp thành công")
+        return n > 0
+
     targets = list_targets()
     ensure_raw_tables() >> targets
     crawled = crawl_site.expand(target=targets)
-    summarize(parse_load_site.expand(crawled=crawled))
+    loaded = parse_load_site.expand(crawled=crawled)
+    summarize(loaded)
+
+    # Bước 3–4 – Transform + kiểm thử (dbt): seed bảng tra cứu -> run 3 tầng -> test -> tài liệu lineage
+    dbt_seed = BashOperator(task_id="dbt_seed", bash_command=f"{DBT} seed")
+    dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run", execution_timeout=timedelta(minutes=30))
+    dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test", execution_timeout=timedelta(minutes=30))
+    dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate")
+    loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> dbt_docs
 
 
 crawl_fnb()
