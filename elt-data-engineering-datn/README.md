@@ -13,7 +13,8 @@
 | **T**ransform – dbt tầng **staging** | ✅ 4 model + 2 seed, 31 test đạt |
 | dbt tầng **intermediate** (4 model) và **marts** (9 bảng) | ✅ Tổng 70 test đạt + 1 cảnh báo |
 | `dbt seed → run → test → docs` trong DAG | ✅ Tự chạy sau mỗi lượt nạp dữ liệu mới |
-| Nạp DuckDB, dashboard | ⏳ Chưa làm |
+| Nạp DuckDB (`load_duckdb`) | ✅ Tự chạy sau `dbt_test` – 9 bảng marts → `fnb_marts.duckdb` |
+| Dashboard | ⏳ Chưa làm |
 
 ---
 
@@ -71,7 +72,7 @@ flowchart LR
     C -- "điều khiển" --> SEL
     C --> HTML --> P --> RAW
     P --> T -. "chạy" .-> STG
-    MART -. "chưa làm" .-> DUCK
+    MART -- "load_duckdb" --> DUCK
 ```
 
 **Luồng 5 bước** (theo định hướng của người hướng dẫn):
@@ -82,7 +83,7 @@ flowchart LR
 | 2 | **Parse + load** vào tầng raw | Airflow + Python + PostgreSQL | ✅ |
 | 3 | **dbt run** – staging → intermediate → marts | dbt (task trong DAG) | ✅ |
 | 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt (task trong DAG) | ✅ |
-| 5 | **Load DuckDB** → dashboard | dbt (target duckdb) | ⏳ |
+| 5 | **Load DuckDB** → dashboard | Airflow + DuckDB (extension `postgres`) | 🟡 DuckDB xong, dashboard chưa |
 
 **Các container:**
 
@@ -135,6 +136,7 @@ chạy JavaScript (Lotte, Bách Hóa Xanh tải qua API nội bộ; Lotteria là
 flowchart LR
     A[ensure_raw_tables] --> B[list_targets] --> C["crawl_site [3]<br/>mỗi web 1 task"] --> D["parse_load_site [3]"] --> E[summarize]
     D --> F{has_new_data} --> G[dbt_seed] --> H[dbt_run] --> I[dbt_test] --> J[dbt_docs_generate]
+    I --> K[load_duckdb]
 ```
 
 | Task | Làm gì |
@@ -149,6 +151,7 @@ flowchart LR
 | `dbt_run` | Dựng staging → intermediate → marts (~1 phút) |
 | `dbt_test` | 70 test + 1 kiểm tra cảnh báo; test lỗi → task đỏ, dừng luồng |
 | `dbt_docs_generate` | Sinh tài liệu và sơ đồ **lineage** (`dbt/target/`) |
+| `load_duckdb` | Chép 9 bảng `marts.*` sang `data/duckdb/fnb_marts.duckdb` (giữ kiểu dữ liệu, **đối soát số dòng** từng bảng, ghi file tạm rồi mới thay file chính; bảng `_meta` ghi thời điểm chép) |
 
 - **Lịch** `5 5-23 * * *`: chạy 05:05; các giờ sau chỉ kiểm tra, mỗi (web, danh mục) thu thập **1 lần/ngày**.
   Máy không bật 24/7 nên ngày nào bật máy là ngày đó có dữ liệu.
@@ -296,7 +299,7 @@ marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá
 | Nhiều trường để dựng nhiều bảng, nhiều chỉ số | 🟡 | 23 cột; chưa có số lượng đã bán |
 | Task 3: `dbt run`, model có lineage | ✅ | Task `dbt_run` (17 model) + `dbt_docs_generate` |
 | Task 4: `dbt test` | ✅ | Task `dbt_test`: 70 test + 1 cảnh báo |
-| Task 5: load DuckDB → dashboard | ⏳ | Chưa làm |
+| Task 5: load DuckDB → dashboard | 🟡 | Task `load_duckdb` xong; dashboard chưa làm |
 | Giả lập đăng nhập tài khoản cá nhân | ⛔ Không làm | Chỉ lấy dữ liệu công khai |
 
 ---
@@ -307,7 +310,8 @@ marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá
 |---|---|
 | 04/12 ✅ | dbt **intermediate** + **marts** |
 | 04/12 ✅ | Nối `dbt seed → run → test → docs` vào DAG |
-| 05–06/12 | Nạp DuckDB (task cuối của DAG); xem sơ đồ lineage `dbt docs` cho báo cáo |
+| 04/12 ✅ | Nạp DuckDB (task `load_duckdb`) |
+| 05–06/12 | Xem sơ đồ lineage `dbt docs` cho báo cáo |
 | 09–11/12 | Dashboard tối thiểu (công cụ cần chốt) |
 | 07–13/12 | Viết và nộp **bản nháp** |
 | 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
@@ -349,6 +353,9 @@ select * from marts.mart_category_compare order by snapshot_date desc, sort_orde
 select site, category, status, coverage_pct, error from raw._ingestion_log
 where snapshot_date = current_date order by finished_at desc;                                      -- nhật ký hôm nay
 ```
+**File DuckDB** (`data/duckdb/fnb_marts.duckdb`): DBeaver → New Connection → DuckDB → chọn file, bật **Read-only**.
+Nhớ **ngắt kết nối** sau khi xem: file đang mở thì `load_duckdb` không thay được (task tự thử lại 3 lần, cách 30 giây).
+
 DBeaver chỉ tải 200 dòng đầu – bấm `200+` ở thanh dưới để đếm tổng.
 
 ### 7.4. Chạy dbt
@@ -378,6 +385,7 @@ elt-data-engineering-datn/
 │   ├── categories.yaml            web nào – danh mục nào – nhóm chuẩn nào
 │   ├── storage.py                 lưu / đọc HTML gốc
 │   ├── warehouse.py               tạo bảng raw, nạp dữ liệu, ghi nhật ký
+│   ├── replica.py                 chép tầng marts sang DuckDB
 │   └── registry.py                tên web → module
 ├── dbt/
 │   ├── models/staging/            ✅ 4 model + _sources.yml + _staging.yml (test)
@@ -386,7 +394,7 @@ elt-data-engineering-datn/
 │   ├── tests/                     test kiểm tra chéo đơn giá với web
 │   ├── seeds/                     ✅ seed_category_groups.csv, seed_sites.csv
 │   └── dbt_project.yml            cấu hình 4 tầng
-├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/
+├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/fnb_marts.duckdb
 ├── docker-compose.yml, Dockerfile, requirements*.txt
 └── .env (không commit)            mật khẩu – tạo từ .env.example
 ```
