@@ -107,7 +107,7 @@ flowchart LR
 | 27–29/11 | Thử nghiệm mảng điện máy | Crawler `requests` cho 6 web điện máy, DAG tự chạy hằng ngày (~8.300 sản phẩm/ngày). Hình thành các cơ chế dùng lại về sau: robots.txt, nạp idempotent, nhật ký độ phủ |
 | 02/12 | **Định hướng từ người hướng dẫn** | Selenium là service riêng; luồng 5 task; dbt có lineage; mảng F&B / bán lẻ thực phẩm. Thử Selenium trên 7 web được đề xuất |
 | 03/12 | **Chuyển sang thực phẩm & đồ uống** | Bỏ mảng điện máy. Gộp Selenium vào hệ thống chính; viết `plugins/fnb` + DAG `crawl_fnb` (tách bước crawl / parse). Mở rộng lên **104 danh mục**, ~**11.400 dòng/ngày** |
-| 04/12 | Ổn định + dbt | Danh mục lỗi được **bỏ qua** thay vì làm hỏng cả lượt chạy. Chốt **dbt 4 tầng**, hoàn thành **staging**, **intermediate** (tách quy cách → đơn giá chuẩn) và **marts** (mô hình hình sao + bảng tổng hợp) |
+| 04/12 | Ổn định + dbt | Danh mục lỗi được **bỏ qua** thay vì làm hỏng cả lượt chạy. Chốt **dbt 4 tầng**, hoàn thành **staging**, **intermediate** (tách quy cách → đơn giá chuẩn) và **marts** (mô hình hình sao + bảng tổng hợp). Nối `dbt seed → run → test → docs` và **nạp DuckDB** vào DAG → luồng tự động trọn từ web đến DuckDB |
 
 ---
 
@@ -224,7 +224,7 @@ flowchart LR
 |---|---|---|---|
 | **raw** | Dữ liệu nguyên trạng do Airflow nạp | bảng | ✅ |
 | **staging** | Làm sạch, đổi tên, ép kiểu; mỗi nguồn 1 model, không join | view, schema `staging` | ✅ 4 model |
-| **intermediate** | Logic nghiệp vụ: gộp 2 siêu thị, loại trùng, **tách quy cách từ tên → đơn giá chuẩn**, so giá với ngày trước | view, schema `intermediate` | ✅ 4 model |
+| **intermediate** | Logic nghiệp vụ: gộp 2 siêu thị, loại trùng, **tách quy cách từ tên → đơn giá chuẩn**, so giá với ngày trước | view, schema `intermediate` (riêng `int_product_pack_parsed` là bảng – xem dưới) | ✅ 4 model |
 | **marts** | Bảng cuối cho phân tích / dashboard: dim + fact + mart chủ đề | bảng, schema `marts` | ✅ 9 bảng |
 
 **Staging đã có:**
@@ -266,6 +266,9 @@ Kiểm tra chéo với đơn giá đ/kg Bách Hóa Xanh ghi sẵn trên web: **k
 (test `assert_bhx_unit_price_matches_web`, mức cảnh báo – phần lệch là thịt / rau bán theo khối lượng gần đúng).
 Phát hiện thêm: Bách Hóa Xanh tính đơn giá lúc theo giá gốc (rau củ), lúc theo giá flash sale (thịt).
 
+`int_product_pack_parsed` lưu dạng **bảng** thay vì view: tách quy cách bằng regex tốn thời gian và nhiều model phía sau
+dùng lại, nên tính một lần mỗi lượt chạy (giảm thời gian dựng marts từ ~55 giây xuống ~30 giây).
+
 **Marts đã có** (mô hình hình sao + bảng tổng hợp sẵn cho dashboard):
 
 | Bảng | Mỗi dòng là | Dùng để |
@@ -283,6 +286,36 @@ Ví dụ số liệu ngày 04/12: thịt – Bách Hóa Xanh trung vị **101.00
 
 **Kiểm thử – `dbt test` toàn bộ: 70 test đạt + 1 cảnh báo.** Riêng intermediate: 7 test + 1 kiểm tra chéo (cảnh báo);
 marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá bán, số sản phẩm giảm giá ≤ tổng...).
+
+### 4.5. Một lượt chạy đầy đủ diễn ra thế nào
+
+Ví dụ lượt 05:05 sáng, máy bật, chưa có dữ liệu hôm nay:
+
+| # | Task | Việc xảy ra | Thời gian (đo thực tế) |
+|---|---|---|---|
+| 1 | `ensure_raw_tables`, `list_targets` | Tạo bảng raw nếu thiếu; lập danh sách 104 (web, danh mục) cần thu thập | vài giây |
+| 2 | `crawl_site` × 3 | Lần lượt từng web: Selenium mở trang, cuộn / bấm "Xem thêm", lưu HTML gốc | ~35–40 phút |
+| 3 | `parse_load_site` × 3 | Tách sản phẩm từ HTML, nạp `raw.fnb_product_snapshot`, ghi `_ingestion_log` | vài giây / web |
+| 4 | `has_new_data` | Có ≥ 1 danh mục nạp thành công → cho đi tiếp | < 1 giây |
+| 5 | `dbt_seed` → `dbt_run` | Dựng lại 17 model: staging → intermediate → marts | ~1 phút |
+| 6 | `dbt_test` | 70 test + 1 cảnh báo | ~15 giây |
+| 7 | `dbt_docs_generate` ‖ `load_duckdb` | Sinh tài liệu lineage; chép 9 bảng marts sang `fnb_marts.duckdb` | ~20 giây / ~10 giây |
+
+Các lượt 06:05 → 23:05: `list_targets` thấy hôm nay đã đủ → toàn bộ task phía sau **skipped**, không cào, không chạy dbt.
+Nếu lượt 05:05 có danh mục bị bỏ qua, lượt sau chỉ cào lại đúng các danh mục đó rồi chạy lại dbt + DuckDB.
+
+### 4.6. Kiểm soát chất lượng dữ liệu qua từng tầng
+
+| Tầng | Kiểm soát | Khi vi phạm |
+|---|---|---|
+| Thu thập | robots.txt (cả request ngầm), nghỉ giữa trang; **độ phủ** = lấy được / web công bố (Lotte) | Trang bị cấm → không mở; độ phủ ghi vào nhật ký |
+| Parse → raw | Đối soát số sản phẩm tách được = số dòng nạp; nạp trong 1 transaction, xóa snapshot cùng ngày trước | Danh mục đó `skipped` (có lý do), thử lại lượt sau; cả web hỏng → task đỏ |
+| raw (dbt source) | `dbt source freshness`: raw không quá 30 giờ (cảnh báo) / 72 giờ (lỗi) chưa cập nhật | Báo khi pipeline ngừng nạp |
+| staging | Khóa không trùng, giá > 0, giá gốc ≥ giá bán, `site` hợp lệ, `category_group` có trong seed | `dbt_test` đỏ → **không** nạp DuckDB |
+| intermediate | 1 dòng / sản phẩm / ngày; đơn giá chuẩn > 0; **kiểm tra chéo** đơn giá tự tính với đơn giá web ghi | Lỗi → dừng; kiểm tra chéo chỉ cảnh báo |
+| marts | Khóa fact / dim, quan hệ fact → dim, ràng buộc logic (số giảm giá ≤ tổng, ngày bắt đầu khuyến mãi ≤ hôm nay) | `dbt_test` đỏ → **không** nạp DuckDB |
+| DuckDB | Đối soát số dòng từng bảng PostgreSQL ↔ DuckDB; ghi file tạm rồi mới thay | Lệch → task đỏ, file cũ giữ nguyên |
+| Theo dõi | `mart_crawl_quality`: tỉ lệ danh mục thành công, độ phủ, thời gian cào mỗi ngày | Dùng cho dashboard theo dõi pipeline |
 
 ---
 
@@ -311,8 +344,9 @@ marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá
 | 04/12 ✅ | dbt **intermediate** + **marts** |
 | 04/12 ✅ | Nối `dbt seed → run → test → docs` vào DAG |
 | 04/12 ✅ | Nạp DuckDB (task `load_duckdb`) |
+| Từ 05/12 | Để DAG **bật** – mỗi ngày bật máy là thêm một ngày dữ liệu (biến động giá cần nhiều ngày) |
 | 05–06/12 | Xem sơ đồ lineage `dbt docs` cho báo cáo |
-| 09–11/12 | Dashboard tối thiểu (công cụ cần chốt) |
+| 05–08/12 | **Dashboard** đọc `fnb_marts.duckdb` (công cụ cần chốt: Streamlit / Metabase / Superset) |
 | 07–13/12 | Viết và nộp **bản nháp** |
 | 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
 
@@ -333,7 +367,7 @@ Airflow: <http://localhost:8080> – tài khoản `AIRFLOW_ADMIN_USER` / `AIRFLO
 | Màu ô | Nghĩa |
 |---|---|
 | Xanh lá | Thành công |
-| Hồng (skipped) | Bỏ qua vì hôm nay đã đủ dữ liệu – **bình thường** |
+| Hồng (skipped) | Bỏ qua vì hôm nay đã đủ dữ liệu / không có dữ liệu mới nên không chạy dbt – **bình thường** |
 | Nâu nhạt (scheduled) | Đang chờ (ví dụ 2 web chờ web đang cào) |
 | Vàng (up_for_retry) | Lỗi, đang chờ thử lại sau 5 phút |
 | Đỏ / cam | Lỗi / task phía trước lỗi |
@@ -363,7 +397,15 @@ DBeaver chỉ tải 200 dòng đầu – bấm `200+` ở thanh dưới để đ
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt deps && dbt seed && dbt run && dbt test"
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source freshness"
 ```
-`dbt deps` phải chạy lại sau mỗi lần container khởi động lại (thư viện `dbt_utils` cài vào thư mục tạm).
+Bình thường **không cần** chạy tay: DAG tự chạy dbt sau mỗi lượt nạp dữ liệu mới. Chạy tay khi sửa model và muốn xem
+kết quả ngay. `dbt deps` phải chạy lại sau mỗi lần container khởi động lại (thư viện `dbt_utils` cài vào thư mục tạm;
+trong DAG đã tự kiểm tra và cài khi thiếu).
+
+Chạy một phần: `dbt run -s marts` (một tầng), `dbt run -s int_product_pack_parsed+` (một model và mọi model phía sau),
+`dbt test -s mart_promotion` (test của một model).
+
+Chạy lại riêng bước Transform mà không cào: Airflow → lượt chạy gần nhất → bấm ô `dbt_seed` → **Clear** (chọn kèm
+*Downstream*) → các task dbt và `load_duckdb` chạy lại.
 
 ### 7.5. Thêm danh mục / website
 - **Danh mục:** thêm một dòng `{code, slug, group}` vào `plugins/fnb/categories.yaml`.
@@ -377,7 +419,7 @@ docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source fre
 ```
 elt-data-engineering-datn/
 ├── dags/
-│   ├── dag_crawl_fnb.py           DAG chính: crawl → parse/load → dbt seed/run/test/docs
+│   ├── dag_crawl_fnb.py           DAG chính: crawl → parse/load → dbt seed/run/test/docs → DuckDB
 │   └── dag_smoke_test.py          kiểm tra môi trường – chạy tay
 ├── plugins/fnb/                   mã thu thập
 │   ├── base.py                    khuôn dữ liệu, robots.txt, điều khiển Selenium
@@ -418,6 +460,11 @@ elt-data-engineering-datn/
 | **Seed** | Bảng tra cứu nhỏ quản lý bằng file CSV (ví dụ danh sách 17 nhóm danh mục) |
 | **dbt test** | Kiểm tra dữ liệu tự động: không trùng, không rỗng, giá > 0, quan hệ giữa các bảng... |
 | **Lineage** | Sơ đồ bảng nào được tạo từ bảng nào (upstream / downstream) |
+| **Mô hình hình sao** | Một bảng **fact** (sự kiện, ví dụ giá mỗi sản phẩm mỗi ngày) ở giữa, nối tới các bảng **dim** (mô tả: sản phẩm, web, nhóm, ngày) |
+| **Đơn giá chuẩn** | Giá quy về cùng đơn vị (đ/kg, đ/lít, đ/đơn vị) để so sánh sản phẩm khác quy cách |
+| **Trung vị** | Giá trị đứng giữa khi xếp thứ tự; ít bị kéo lệch bởi vài sản phẩm quá đắt / quá rẻ so với trung bình |
+| **Short-circuit** | Task "cổng": trả về *không* thì toàn bộ task phía sau được bỏ qua (`has_new_data`) |
+| **DuckDB** | Database dạng một file, đọc phân tích rất nhanh, không cần máy chủ – nguồn đọc cho dashboard, tách khỏi PostgreSQL |
 
 ---
 
@@ -429,3 +476,7 @@ elt-data-engineering-datn/
 - **Tách quy cách chưa trọn:** ~1,2% sản phẩm không có khối lượng trong tên / quy cách, hoặc ghi kiểu hiếm (`Lot 100 Gói 150G`).
 - **Chưa ghép được cùng một sản phẩm giữa 2 siêu thị:** Bách Hóa Xanh không có mã vạch, tên ghi khác nhau → hiện so theo nhóm, dùng đơn giá trung vị.
 - Tên món Lotteria hiển thị không dấu / tiếng Anh theo đúng website.
+- **dbt dựng lại toàn bộ mỗi lượt:** dữ liệu càng nhiều ngày, `int_product_pack_parsed` càng lâu (~30 giây với 2 ngày).
+  Khi cần có thể chuyển sang nạp tăng dần (`incremental`) – chỉ xử lý ngày mới.
+- **File DuckDB đang được mở** (ví dụ DBeaver) thì `load_duckdb` không thay được file → task thử lại rồi báo đỏ.
+- **Xem sơ đồ lineage** hiện cần chạy `dbt docs serve` (chưa mở cổng trong Docker) – sẽ xử lý khi làm báo cáo.
