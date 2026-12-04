@@ -12,7 +12,8 @@
 | Dữ liệu raw | ✅ 2 ngày (03/12, 04/12) – ~11.400 dòng/ngày |
 | **T**ransform – dbt tầng **staging** | ✅ 4 model + 2 seed, 31 test đạt |
 | dbt tầng **intermediate** (4 model) và **marts** (9 bảng) | ✅ Tổng 70 test đạt + 1 cảnh báo |
-| `dbt run → dbt test → DuckDB` trong DAG, dashboard | ⏳ Chưa làm |
+| `dbt seed → run → test → docs` trong DAG | ✅ Tự chạy sau mỗi lượt nạp dữ liệu mới |
+| Nạp DuckDB, dashboard | ⏳ Chưa làm |
 
 ---
 
@@ -58,6 +59,7 @@ flowchart LR
         subgraph AF["Airflow – DAG crawl_fnb"]
             C["crawl_site<br/>mở trang, cuộn,<br/>lưu HTML gốc"]
             P["parse_load_site<br/>tách sản phẩm,<br/>nạp raw"]
+            T["dbt_run / dbt_test<br/>biến đổi + kiểm thử"]
         end
         HTML[("data/raw/fnb<br/>HTML gốc theo ngày")]
         subgraph PG["PostgreSQL – database warehouse"]
@@ -68,6 +70,7 @@ flowchart LR
     WEB -- "HTTP qua Chrome" --> SEL
     C -- "điều khiển" --> SEL
     C --> HTML --> P --> RAW
+    P --> T -. "chạy" .-> STG
     MART -. "chưa làm" .-> DUCK
 ```
 
@@ -77,8 +80,8 @@ flowchart LR
 |---|---|---|---|
 | 1 | **Crawl** lúc 05:05, lưu HTML gốc | Airflow + Selenium | ✅ |
 | 2 | **Parse + load** vào tầng raw | Airflow + Python + PostgreSQL | ✅ |
-| 3 | **dbt run** – staging → intermediate → marts | dbt | 🟡 đủ 4 tầng, đang chạy tay |
-| 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt | 🟡 có test cả 3 tầng, đang chạy tay |
+| 3 | **dbt run** – staging → intermediate → marts | dbt (task trong DAG) | ✅ |
+| 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt (task trong DAG) | ✅ |
 | 5 | **Load DuckDB** → dashboard | dbt (target duckdb) | ⏳ |
 
 **Các container:**
@@ -131,6 +134,7 @@ chạy JavaScript (Lotte, Bách Hóa Xanh tải qua API nội bộ; Lotteria là
 ```mermaid
 flowchart LR
     A[ensure_raw_tables] --> B[list_targets] --> C["crawl_site [3]<br/>mỗi web 1 task"] --> D["parse_load_site [3]"] --> E[summarize]
+    D --> F{has_new_data} --> G[dbt_seed] --> H[dbt_run] --> I[dbt_test] --> J[dbt_docs_generate]
 ```
 
 | Task | Làm gì |
@@ -140,11 +144,18 @@ flowchart LR
 | `crawl_site` | Selenium mở từng danh mục, tải đủ sản phẩm, **lưu HTML gốc** ra đĩa. Chỉ 1 web chạy cùng lúc (1 trình duyệt) |
 | `parse_load_site` | Đọc HTML đã lưu → tách sản phẩm → **xóa snapshot cũ cùng ngày rồi nạp lại** (chạy lại không trùng) → ghi nhật ký |
 | `summarize` | In bảng tổng kết và danh sách danh mục bị bỏ qua |
+| `has_new_data` | Cổng vào bước Transform: lượt này có nạp thành công ít nhất 1 danh mục không? Không → bỏ qua các task dbt |
+| `dbt_seed` | Nạp bảng tra cứu (nhóm danh mục, website) |
+| `dbt_run` | Dựng staging → intermediate → marts (~1 phút) |
+| `dbt_test` | 70 test + 1 kiểm tra cảnh báo; test lỗi → task đỏ, dừng luồng |
+| `dbt_docs_generate` | Sinh tài liệu và sơ đồ **lineage** (`dbt/target/`) |
 
 - **Lịch** `5 5-23 * * *`: chạy 05:05; các giờ sau chỉ kiểm tra, mỗi (web, danh mục) thu thập **1 lần/ngày**.
   Máy không bật 24/7 nên ngày nào bật máy là ngày đó có dữ liệu.
 - **Danh mục lỗi** (trang trống, quá giờ chờ, không tách được sản phẩm) → ghi `skipped` kèm lý do, chạy tiếp,
   task vẫn xanh; thử lại ở lượt sau (tối đa 2 lần/ngày). Task chỉ đỏ khi **toàn bộ** danh mục của một web hỏng.
+- **dbt chỉ chạy khi có dữ liệu mới:** các lượt kiểm tra mỗi giờ không cào gì thì `has_new_data` trả "không" và
+  các task dbt hiện màu hồng (skipped). Một website hỏng toàn bộ **không** chặn dbt chạy trên dữ liệu các web còn lại.
 - **Thời gian** một lượt đủ: ~35–40 phút (Lotte ~10 phút, Bách Hóa Xanh ~20 phút).
 
 ### 4.3. Dữ liệu tầng raw (PostgreSQL, schema `raw`)
@@ -283,8 +294,8 @@ marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá
 | Task 2: parse dữ liệu thô → load database | ✅ | HTML gốc → `raw.fnb_product_snapshot` |
 | Dữ liệu nhiều, đều đặn | 🟡 | ~11.400 dòng/ngày; cần tích lũy thêm ngày |
 | Nhiều trường để dựng nhiều bảng, nhiều chỉ số | 🟡 | 23 cột; chưa có số lượng đã bán |
-| Task 3: `dbt run`, model có lineage | 🟡 | Đủ 4 tầng (17 model); chưa nối vào DAG |
-| Task 4: `dbt test` | 🟡 | 70 test + 1 cảnh báo; chưa nối vào DAG |
+| Task 3: `dbt run`, model có lineage | ✅ | Task `dbt_run` (17 model) + `dbt_docs_generate` |
+| Task 4: `dbt test` | ✅ | Task `dbt_test`: 70 test + 1 cảnh báo |
 | Task 5: load DuckDB → dashboard | ⏳ | Chưa làm |
 | Giả lập đăng nhập tài khoản cá nhân | ⛔ Không làm | Chỉ lấy dữ liệu công khai |
 
@@ -295,7 +306,8 @@ marts: 28 test (khóa không trùng, quan hệ fact → dim, giá gốc ≥ giá
 | Thời gian | Việc |
 |---|---|
 | 04/12 ✅ | dbt **intermediate** + **marts** |
-| 05–06/12 | Nối `dbt run → dbt test → DuckDB` vào DAG; `dbt docs generate` (sơ đồ lineage cho báo cáo) |
+| 04/12 ✅ | Nối `dbt seed → run → test → docs` vào DAG |
+| 05–06/12 | Nạp DuckDB (task cuối của DAG); xem sơ đồ lineage `dbt docs` cho báo cáo |
 | 09–11/12 | Dashboard tối thiểu (công cụ cần chốt) |
 | 07–13/12 | Viết và nộp **bản nháp** |
 | 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
@@ -358,7 +370,7 @@ docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source fre
 ```
 elt-data-engineering-datn/
 ├── dags/
-│   ├── dag_crawl_fnb.py           DAG thu thập chính (5 task)
+│   ├── dag_crawl_fnb.py           DAG chính: crawl → parse/load → dbt seed/run/test/docs
 │   └── dag_smoke_test.py          kiểm tra môi trường – chạy tay
 ├── plugins/fnb/                   mã thu thập
 │   ├── base.py                    khuôn dữ liệu, robots.txt, điều khiển Selenium

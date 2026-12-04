@@ -9,6 +9,9 @@
 --      Số MIẾNG bên trong ("Gói 216g (12 cái)") KHÔNG nhân: 216g đã là tổng.
 --   3. Hàng đếm: "Hộp 30 trứng" -> đ/quả; không có khối lượng mà có "6 viên" -> đ/viên.
 -- Lưu ý regex PostgreSQL: \y = ranh giới từ, \m = đầu từ (tránh đọc "c7 bịch" thành 7 bịch).
+-- Lưu dạng BẢNG (khác các model intermediate còn lại là view): tách quy cách bằng regex tốn thời gian,
+-- nhiều model phía sau dùng lại -> tính một lần mỗi lượt chạy thay vì tính lại ở mỗi lần truy vấn.
+{{ config(materialized='table') }}
 {% set containers = "lon|chai|hộp|hủ|hũ|gói|bịch|túi|ly|cốc|tô|chén|khay|lọ|tuýp|bao" %}
 {% set pieces     = "cái|miếng|viên|thanh|que|cây|cuộn|vỉ" %}
 {% set uom        = "kg|gram|gr|g|ml|lít|lit|l" %}
