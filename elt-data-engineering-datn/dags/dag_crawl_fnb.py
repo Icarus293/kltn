@@ -250,7 +250,7 @@ def crawl_fnb():
     dbt_seed = BashOperator(task_id="dbt_seed", bash_command=f"{DBT} seed")
     dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run", execution_timeout=timedelta(minutes=30))
     dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test", execution_timeout=timedelta(minutes=30))
-    dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate")
+    dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate --static")
     loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> [dbt_docs, load_duckdb()]
 
 

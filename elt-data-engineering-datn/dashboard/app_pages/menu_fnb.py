@@ -11,6 +11,27 @@ ui.page_header("Menu chuỗi F&B", ":material/lunch_dining:")
 menu_dates = q("select distinct snapshot_date from marts.mart_fnb_menu order by 1 desc")["snapshot_date"]
 chains = q("""select distinct s.site_name from marts.mart_fnb_menu m join marts.dim_site s using (site)""")["site_name"]
 chains = [c for c in ui.SITES if c in set(chains)]
+# ---------------------------------------------------------------- so sánh các chuỗi (lần thu thập mới nhất)
+allm = q("""select s.site_name, m.* from marts.mart_fnb_menu m join marts.dim_site s using (site)
+            join (select site, max(snapshot_date) as d from marts.mart_fnb_menu group by site) l
+              on l.site = m.site and l.d = m.snapshot_date""")
+with st.container(border=True):
+    ui.card_title("So sánh các chuỗi", "Lần thu thập mới nhất của mỗi chuỗi · giá trung vị (nghìn đồng)",
+                  ":material/compare:")
+    with st.grid(len(chains), gap="medium", min_column_width=220):
+        for c in chains:
+            m = allm[allm["site_name"] == c]
+            st.metric(c, f"{len(m)} món", f"{int(m['is_combo'].sum())} combo", delta_color="off", delta_arrow="off",
+                      icon=ui.SITE_ICONS.get(c), border=True, height="stretch",
+                      help="Giá giữa món lẻ: " + ui.vnd(m.loc[~m["is_combo"], "price_vnd"].median()))
+    comp = pd.DataFrame({"loai": ["Món lẻ", "Combo / set"]})
+    for c in chains:
+        m = allm[allm["site_name"] == c]
+        comp[c] = [m.loc[~m["is_combo"], "price_vnd"].median() / 1000, m.loc[m["is_combo"], "price_vnd"].median() / 1000]
+    st.echarts_chart(ui.hbar_sites(comp, "loai", chains, formatter="%.0fk", axis_formatter="{value}k"),
+                     height=60 + 2 * (14 * len(chains) + 30),
+                     alt="Giá trung vị món lẻ và combo của các chuỗi F&B")
+
 with st.container(horizontal=True, vertical_alignment="bottom", gap="medium"):
     d = st.selectbox("Ngày thu thập", [x.date() for x in menu_dates], format_func=lambda x: x.strftime("%d/%m/%Y"),
                      key="fnb_date", width=180)

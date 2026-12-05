@@ -86,7 +86,8 @@ if show_index:
             "dataset": {"source": long[["category_name", "site_name", "idx", "label"]]},
             "tooltip": {"formatter": "{@category_name} · {@site_name}<br/>Chỉ số giá: {@label}"},
             "grid": {"left": 8, "right": 8, "top": 8, "bottom": 56, "containLabel": True},
-            "xAxis": {"type": "category", "data": cols, "axisLabel": {"interval": 0}, "position": "top"},
+            "xAxis": {"type": "category", "data": cols, "position": "top",
+                      "axisLabel": {"interval": 0, "width": 64, "overflow": "break", "fontSize": 11}},
             "yAxis": {"type": "category", "data": wide["category_name"].tolist(), "inverse": True},
             "visualMap": {"min": 50, "max": 150, "calculable": True, "orient": "horizontal", "left": "center",
                           "bottom": 0, "itemHeight": 200, "dimension": 2, "text": ["đắt hơn", "rẻ hơn"],
@@ -101,3 +102,51 @@ with st.expander("Bảng số liệu", icon=":material/table:"):
     st.dataframe(ui.fmt_table(show, money=cols if kind == "money" else (),
                               percent=cols if kind == "pct" else (), ints=cols if kind == "int" else ()),
                  hide_index=True, alt=f"Bảng {label} theo nhóm hàng")
+
+# ---------------------------------------------------------------- tìm một sản phẩm ở mọi siêu thị
+with st.container(border=True):
+    ui.card_title("Tìm sản phẩm ở mọi siêu thị",
+                  "Gõ một phần tên – so đơn giá chuẩn (đ/kg, đ/lít, đ/đơn vị) giữa các siêu thị, lần thu thập mới nhất",
+                  ":material/search:")
+    kw = st.text_input("Tên sản phẩm", placeholder="ví dụ: sữa tươi, trứng gà, nước mắm, gạo ST25",
+                       key="cmp_search", icon=":material/search:")
+    if kw:
+        words = [w for w in kw.lower().split() if w]
+        cond = " and ".join(["lower(p.product_name) like ?"] * len(words))
+        found = q(f"""
+            select s.site_name, p.product_name, f.price_vnd, f.list_price_vnd, f.discount_pct,
+                   f.std_unit_price_vnd, f.std_unit, p.product_url
+            from marts.fct_price_daily f
+            join marts.dim_product p using (product_key)
+            join marts.dim_site s on s.site = f.site
+            join (select site, max(snapshot_date) as d from marts.fct_price_daily group by site) l
+              on l.site = f.site and l.d = f.snapshot_date
+            where {cond}
+            order by f.std_unit is null, f.std_unit, f.std_unit_price_vnd
+            limit 2000""", *[f"%{w}%" for w in words])
+        if found.empty:
+            st.info("Không tìm thấy sản phẩm.", icon=":material/search_off:")
+        else:
+            by = (found.dropna(subset=["std_unit_price_vnd"])
+                  .groupby(["std_unit", "site_name"])["std_unit_price_vnd"].median().reset_index())
+            if not by.empty:
+                unit = found["std_unit"].value_counts().idxmax()          # đơn vị của nhiều sản phẩm khớp nhất
+                u = by[by["std_unit"] == unit].sort_values("std_unit_price_vnd")
+                n_unit = int((found["std_unit"] == unit).sum())
+                st.markdown(f"**{len(found)}** sản phẩm khớp ({n_unit} tính theo đ/{unit}) · đơn giá **trung vị** đ/{unit}: " + " · ".join(
+                    f"{'**' if i == 0 else ''}{r.site_name} {ui.vnd(r.std_unit_price_vnd)}{'** (rẻ nhất)' if i == 0 else ''}"
+                    for i, r in enumerate(u.itertuples())))
+            # nhóm đơn vị chính (nhiều sản phẩm nhất) lên trước, trong nhóm xếp đơn giá tăng dần
+            main = found["std_unit"].value_counts().idxmax() if found["std_unit"].notna().any() else None
+            found = (found.assign(_k=(found["std_unit"] != main).astype(int))
+                     .sort_values(["_k", "std_unit", "std_unit_price_vnd"], na_position="last").drop(columns="_k"))
+            st.dataframe(
+                ui.fmt_table(found, money=["price_vnd", "list_price_vnd", "std_unit_price_vnd"]),
+                hide_index=True, alt=f"Sản phẩm khớp '{kw}' ở các siêu thị",
+                column_config={
+                    "site_name": "Siêu thị", "product_name": st.column_config.TextColumn("Sản phẩm", width="large"),
+                    "price_vnd": "Giá bán", "list_price_vnd": "Giá gốc",
+                    "discount_pct": st.column_config.NumberColumn("Giảm %", format="%.0f"),
+                    "std_unit_price_vnd": "Đơn giá chuẩn", "std_unit": "Theo",
+                    "product_url": st.column_config.LinkColumn("Link", display_text="Mở"),
+                })
