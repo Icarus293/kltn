@@ -128,3 +128,99 @@ bachhoaxanh:                    # danh mục con là đồ ăn uống trong site
 
 lotteria:                       # chuỗi thức ăn nhanh: cả menu là một danh mục, nhóm món ở cột group_name
   - {code: menu,                     slug: menu,                     group: chuoi_fnb}
+
+cooponline:                     # Co.op Online – danh mục cấp giữa (chữ hoa trong menu), tách cấp con khi lẫn nhóm
+  # Trang ghi tổng "(N sản phẩm)" -> tính được độ phủ. Khảo sát 05/12/2026.
+  - {code: rau_cu,                     slug: rau-cu,                     group: rau_cu}
+  - {code: trai_cay,                   slug: trai-cay,                   group: trai_cay}
+  - {code: thit,                       slug: thit,                       group: thit}
+  - {code: thuy_hai_san,               slug: thuy-hai-san,               group: thuy_san}
+  - {code: trung,                      slug: trung,                      group: trung}
+  - {code: bun_tuoi_banh_canh,         slug: bun-tuoi-banh-canh,         group: gao_mi}
+  - {code: thuc_an_che_bien,           slug: thuc-an-che-bien,           group: mon_an_nhanh}
+  - {code: kem,                        slug: kem,                        group: dong_lanh}
+  - {code: thuc_pham_dong_lanh,        slug: thuc-pham-dong-lanh,        group: dong_lanh}
+  - {code: thuc_pham_tru_mat,          slug: thuc-pham-tru-mat,          group: dong_lanh}
+  - {code: sua_cac_loai,               slug: sua-cac-loai,               group: sua}
+  - {code: sua_dac_sua_bot,            slug: sua-dac-sua-bot,            group: sua}
+  - {code: sua_chua,                   slug: sua-chua,                   group: che_pham_sua}
+  - {code: san_pham_tu_sua_khac,       slug: san-pham-tu-sua-khac,       group: che_pham_sua}
+  # BÁNH: tách bánh tươi / bánh khô
+  - {code: banh_mi_sandwich,           slug: banh-mi-sandwich,           group: banh_tuoi}
+  - {code: banh_tuoi_khac,             slug: banh-tuoi-khac,             group: banh_tuoi}
+  - {code: banh_bong_lan_choco,        slug: banh-bong-lan-choco-banh-trung, group: banh_keo}
+  - {code: banh_quy,                   slug: banh-quy,                   group: banh_keo}
+  - {code: banh_xop_banh_gao,          slug: banh-xop-banh-gao-banh-que-cracker, group: banh_keo}
+  - {code: hat_trai_cay_say,           slug: hat-trai-cay-say,           group: banh_keo}
+  - {code: keo,                        slug: keo,                        group: banh_keo}
+  - {code: mut_thach_rong_bien,        slug: mut-thach-rong-bien,        group: banh_keo}
+  - {code: snack,                      slug: snack,                      group: banh_keo}
+  # THỨC UỐNG: tách trà / cà phê
+  - {code: thuc_uong_co_con,           slug: thuc-uong-co-con,           group: do_uong}
+  - {code: bot_giai_khat,              slug: bot-giai-khat,              group: do_uong}
+  - {code: nuoc_ngot,                  slug: nuoc-ngot,                  group: do_uong}
+  - {code: nuoc_suoi,                  slug: nuoc-suoi,                  group: do_uong}
+  - {code: nuoc_tang_luc_bu_khoang,    slug: nuoc-tang-luc-bu-khoang,    group: do_uong}
+  - {code: nuoc_trai_cay,              slug: nuoc-trai-cay,              group: do_uong}
+  - {code: siro,                       slug: siro,                       group: do_uong}
+  - {code: ca_phe_bot_cacao,           slug: ca-phe-bot-cacao,           group: tra_ca_phe}
+  - {code: tra,                        slug: tra,                        group: tra_ca_phe}
+  - {code: tra_sua_cafe_uong_lien,     slug: tra-sua-tra-cafe-uong-lien, group: tra_ca_phe}
+  - {code: thuc_uong_dinh_duong,       slug: thuc-uong-dinh-duong,       group: bo_sung}
+  # GIA VỊ, GẠO, THỰC PHẨM KHÔ
+  - {code: dau_an,                     slug: dau-an,                     group: gia_vi}
+  - {code: nuoc_cham_mam,              slug: nuoc-cham-mam-cac-loai,     group: gia_vi}
+  - {code: tuong_sot,                  slug: tuong-sot,                  group: gia_vi}
+  - {code: gia_vi_nem,                 slug: gia-vi-nem,                 group: gia_vi}
+  - {code: gao_nep_dau_bot,            slug: gao-nep-dau-bot,            group: gao_mi}
+  - {code: nui_mi_bun_banh_trang,      slug: nui-mi-bun-banh-trang,      group: gao_mi}
+  - {code: thuc_pham_an_lien,          slug: thuc-pham-an-lien,          group: gao_mi}
+  - {code: do_hop,                     slug: do-hop,                     group: do_kho}
+  - {code: lap_xuong_kho_say,          slug: lap-xuong-xuc-xich-kho-say, group: do_kho}
+  - {code: ngu_coc_banh_an_sang,       slug: ngu-coc-banh-an-sang,       group: do_kho}
+
+kingfoodmart:                   # Kingfoodmart – 13 danh mục lớn (~10.700 sản phẩm theo web, đo 05/12/2026)
+  # Danh mục CON nằm trong URL sản phẩm (cột group_name) -> dbt xếp lại nhóm chuẩn chính xác hơn
+  # (vd. trong "Thịt, cá, trứng": tom-muc-cua -> thủy sản, trung-ga -> trứng). `group` dưới đây là mặc định.
+  - {code: rau_cu_qua,                 slug: rau-cu-qua,                 group: rau_cu}
+  - {code: trai_cay,                   slug: trai-cay,                   group: trai_cay}
+  - {code: thit_ca_trung_hai_san,      slug: thit-ca-trung-thuy-hai-san, group: thit}
+  - {code: thuc_pham_dong_mat,         slug: thuc-pham-dong-mat,         group: dong_lanh}
+  - {code: kem_sua_chua,               slug: kem-sua-chua,               group: che_pham_sua}
+  - {code: sua_bo_pho_mai,             slug: sua-bo-pho-mai,             group: sua}
+  - {code: banh_keo_an_vat,            slug: banh-keo-an-vat,            group: banh_keo}
+  - {code: banh_tuoi_ngu_coc,          slug: banh-tuoi-ngu-coc-an-sang,  group: banh_tuoi}
+  - {code: bia_ruou,                   slug: bia-ruou-do-uong-co-con,    group: do_uong}
+  - {code: tra_ca_phe_giai_khat,       slug: tra-ca-phe-nuoc-giai-khat,  group: do_uong}
+  - {code: dau_an_nuoc_cham_gia_vi,    slug: dau-an-nuoc-cham-gia-vi,    group: gia_vi}
+  - {code: gao_dau_bot_do_kho,         slug: gao-dau-bot-do-kho,         group: gao_mi}
+  - {code: mi_goi_xuc_xich_do_hop,     slug: mi-goi-xuc-xich-do-hop,     group: gao_mi}
+
+dominos:                        # Domino's Pizza – mỗi nhóm món một trang /product-listing/<Nhóm>
+  - {code: pizza,                      slug: Pizza,                      group: chuoi_fnb}
+  - {code: ga,                         slug: Chicken,                    group: chuoi_fnb}
+  - {code: my_y,                       slug: Pasta,                      group: chuoi_fnb}
+  - {code: khai_vi,                    slug: Appetizer,                  group: chuoi_fnb}
+  - {code: trang_mieng,                slug: Dessert,                    group: chuoi_fnb}
+  - {code: thuc_uong,                  slug: Drinks,                     group: chuoi_fnb}
+
+sieuthigo:                      # Siêu thị GO! – 16 danh mục thực phẩm (sitemap /sitemap/categories.xml); giá GO! An Lạc
+  - {code: thit_heo,                   slug: thit-heo-i.87,              group: thit}
+  - {code: thit_gia_cam,               slug: thit-gia-cam-i.88,          group: thit}
+  - {code: thit_bo,                    slug: thit-bo-i.77,               group: thit}
+  - {code: thuy_hai_san,               slug: thuy-hai-san-i.89,          group: thuy_san}
+  - {code: trung,                      slug: trung-i.90,                 group: trung}
+  - {code: rau_cu_nam,                 slug: rau-cu-nam-i.79,            group: rau_cu}
+  - {code: trai_cay,                   slug: trai-cay-i.80,              group: trai_cay}
+  - {code: sua_cac_loai,               slug: sua-cac-loai-i.81,          group: sua}
+  - {code: banh_mi_banh_ngot,          slug: banh-mi-i.82,               group: banh_tuoi}
+  - {code: nguyen_lieu_gia_vi,         slug: nguyen-lieu-gia-vi-i.83,    group: gia_vi}
+  - {code: gao_mi_bun,                 slug: gao-mi-bun-i.84,            group: gao_mi}
+  - {code: mon_an_nhanh,               slug: mon-an-nhanh-i.85,          group: mon_an_nhanh}
+  - {code: thuc_pham_dong_mat,         slug: thuc-pham-dong-mat-i.86,    group: dong_lanh}
+  - {code: xuc_xich_do_hop,            slug: xuc-xich-do-hop-i.64,       group: do_kho}
+  - {code: banh_keo,                   slug: banh-keo-cac-loai-i.65,     group: banh_keo}
+  - {code: do_uong,                    slug: do-uong-cac-loai-i.66,      group: do_uong}
+
+thecoffeehouse:                 # The Coffee House – cả menu trên trang /order (nhóm món ở cột group_name)
+  - {code: menu,                       slug: order,                      group: chuoi_fnb}

@@ -15,7 +15,8 @@ USER_AGENT = (
 )
 PAGE_DELAY = 3.0     # giây nghỉ giữa hai lần mở trang
 ACTION_PAUSE = 2.5   # giây chờ sau mỗi lần cuộn / bấm "Xem thêm"
-MONEY = re.compile(r"(\d{1,3}(?:[.,]\d{3})+)\s*(?:₫|đ|VND|VNĐ)", re.I)
+# có phân cách hàng nghìn ("30,500 ₫", "49.000đ") hoặc số nhỏ không phân cách ("700 ₫")
+MONEY = re.compile(r"(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:₫|đ|VND|VNĐ)", re.I)
 
 
 class DisallowedByRobots(Exception):

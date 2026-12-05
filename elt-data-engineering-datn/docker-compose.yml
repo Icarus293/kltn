@@ -7,6 +7,7 @@
 #    airflow-scheduler  : LocalExecutor
 #    selenium           : Chrome điều khiển từ xa cho web cần chạy JS -> http://selenium:4444
 #                         (xem trình duyệt: http://localhost:7900, mật khẩu mặc định: secret)
+#    dashboard          : Streamlit đọc file DuckDB tầng marts -> http://localhost:8501
 #    dbt (profile tools): chạy lệnh dbt ad-hoc, vd: docker compose run --rm dbt debug
 # =============================================================================
 
@@ -149,12 +150,16 @@ services:
         condition: service_completed_successfully
 
   # Chrome cho web động. Scheduler KHÔNG phụ thuộc service này, để DAG thu thập
-  # bằng requests vẫn chạy khi Selenium lỗi. Mặc định chỉ 1 phiên trình duyệt cùng lúc.
+  # bằng requests vẫn chạy khi Selenium lỗi. Tối đa 3 phiên trình duyệt cùng lúc (3 website song song).
   selenium:
     # Pin theo digest bản đã thử 02/12/2026: Selenium Grid 4.54.0, Chromium 156
     image: selenium/standalone-chromium@sha256:63b48b7cfab51ae3604bd11f83d62146961f707bebbce4f98ac542e0be29b645
     container_name: elt-selenium
-    shm_size: 2gb
+    shm_size: 3gb
+    environment:
+      # 3 trình duyệt -> DAG cào 3 WEBSITE khác nhau cùng lúc (mỗi website vẫn 1 trình duyệt, vẫn nghỉ giữa trang)
+      SE_NODE_MAX_SESSIONS: "3"
+      SE_NODE_OVERRIDE_MAX_SESSIONS: "true"
     ports:
       - "127.0.0.1:4444:4444"   # WebDriver (chỉ mở trên máy này)
       - "127.0.0.1:7900:7900"   # noVNC xem trình duyệt
@@ -166,6 +171,22 @@ services:
     restart: unless-stopped
     networks:
       - elt_network
+
+  # Dashboard Streamlit: chỉ ĐỌC file DuckDB (tầng marts) do task load_duckdb ghi ra.
+  # Không cần mạng nội bộ / database: mount thư mục duckdb ở chế độ chỉ đọc.
+  dashboard:
+    build: ./dashboard
+    image: elt-datn-dashboard:latest
+    container_name: elt-dashboard
+    environment:
+      DUCKDB_MARTS_PATH: /data/duckdb/fnb_marts.duckdb
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - ./dashboard:/app                  # sửa code -> tự tải lại, không cần build lại
+      - ./data/duckdb:/data/duckdb:ro
+    ports:
+      - "127.0.0.1:8501:8501"             # http://localhost:8501 (chỉ mở trên máy này)
+    restart: unless-stopped
 
   # Chạy dbt ad-hoc (không tự start với `docker compose up`):
   #   docker compose run --rm dbt debug

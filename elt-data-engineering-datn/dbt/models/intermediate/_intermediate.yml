@@ -2,12 +2,12 @@ version: 2
 
 models:
   - name: int_products_unioned
-    description: "Sản phẩm 2 siêu thị (Bách Hóa Xanh, Lotte Mart) gộp về cùng cấu trúc cột."
+    description: "Sản phẩm các siêu thị (Bách Hóa Xanh, Lotte Mart, Co.op Online, Kingfoodmart, GO!) gộp về cùng cấu trúc cột."
     columns:
       - name: site
         tests:
           - accepted_values:
-              values: ["bachhoaxanh", "lottemart"]
+              values: ["bachhoaxanh", "lottemart", "cooponline", "kingfoodmart", "sieuthigo"]
 
   - name: int_products_deduped
     description: "Mỗi sản phẩm một dòng mỗi ngày; sản phẩm thuộc nhiều danh mục giữ danh sách ở all_category_codes."
