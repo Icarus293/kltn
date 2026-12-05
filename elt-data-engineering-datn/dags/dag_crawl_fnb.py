@@ -8,8 +8,8 @@ Luồng (mỗi website một nhánh song song về mặt logic):
                                                      -> dbt_run -> dbt_test -> dbt_docs_generate
                                                                            └-> load_duckdb (marts -> fnb_marts.duckdb)
 - crawl_site: mở từng danh mục trên service selenium, cuộn / bấm "Xem thêm" đến khi đủ, lưu HTML gốc vào
-  data/raw/fnb/snapshot_date=YYYY-MM-DD/<site>/<category>.html.gz. Chỉ 1 website cào cùng lúc vì
-  selenium standalone có 1 phiên trình duyệt.
+  data/raw/fnb/snapshot_date=YYYY-MM-DD/<site>/<category>.html.gz. Tối đa 3 website cào cùng lúc
+  (selenium cho 3 phiên); mỗi website một trình duyệt, tuần tự từng trang.
 - parse_load_site: đọc HTML đã lưu (không cần mạng) -> parse -> nạp lại snapshot (site, danh mục, ngày)
   trong 1 transaction (idempotent) -> ghi raw._ingestion_log kèm thời gian cào, số thẻ, độ phủ.
   Sửa parser thì chạy lại bước này trên HTML cũ, không phải cào lại.
@@ -112,7 +112,8 @@ def crawl_fnb():
             print(f"{t['site']}: {[c['code'] for c in t['categories']]}")
         return targets
 
-    @task(max_active_tis_per_dagrun=1, execution_timeout=timedelta(minutes=90))
+    # 3 website cào song song (service selenium cho 3 phiên); mỗi website vẫn tuần tự từng trang, nghỉ PAGE_DELAY
+    @task(max_active_tis_per_dagrun=3, execution_timeout=timedelta(minutes=90))
     def crawl_site(target: dict) -> dict:
         """Bước 1 – Extract: Selenium mở từng danh mục, tải đủ sản phẩm, lưu HTML gốc ra đĩa."""
         from fnb.base import Browser
@@ -139,7 +140,9 @@ def crawl_fnb():
                 pages.append(entry)
         return {"site": site, "pages": pages}
 
-    @task
+    # all_done: một website cào lỗi (vd. trình duyệt bị đóng) không chặn việc nạp các website còn lại;
+    # chỉ tạo bản parse cho các website cào xong (website lỗi không có kết quả để parse).
+    @task(trigger_rule="all_done")
     def parse_load_site(crawled: dict, run_id=None) -> dict:
         """Bước 2 – Load: parse HTML đã lưu, nạp raw.fnb_product_snapshot, ghi raw._ingestion_log.
 
@@ -189,7 +192,7 @@ def crawl_fnb():
                                f"kiểm tra website có đổi cấu trúc / chặn truy cập không. Lý do đầu: {skipped[0]['reason']}")
         return {"site": site, "loaded": summaries, "skipped": skipped}
 
-    @task
+    @task(trigger_rule="all_done")
     def summarize(per_site: list[dict] | None = None):
         results = [r for r in (per_site or []) if r]
         rows = [s for r in results for s in r["loaded"]]

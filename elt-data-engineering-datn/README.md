@@ -14,7 +14,7 @@
 | dbt tầng **intermediate** (4 model) và **marts** (9 bảng) | ✅ Tổng 70 test đạt + 1 cảnh báo |
 | `dbt seed → run → test → docs` trong DAG | ✅ Tự chạy sau mỗi lượt nạp dữ liệu mới |
 | Nạp DuckDB (`load_duckdb`) | ✅ Tự chạy sau `dbt_test` – 9 bảng marts → `fnb_marts.duckdb` |
-| Dashboard | ⏳ Chưa làm |
+| Dashboard **Streamlit** (container `elt-dashboard`) | ✅ 6 trang, biểu đồ ECharts, theme màu kem – <http://localhost:8501> |
 
 ---
 
@@ -67,7 +67,7 @@ flowchart LR
             RAW["raw"] --> STG["staging"] --> INT["intermediate"] --> MART["marts"]
         end
     end
-    DUCK[("DuckDB")] --> DASH["Dashboard"]
+    DUCK[("DuckDB")] --> DASH["Dashboard<br/>Streamlit"]
     WEB -- "HTTP qua Chrome" --> SEL
     C -- "điều khiển" --> SEL
     C --> HTML --> P --> RAW
@@ -83,7 +83,7 @@ flowchart LR
 | 2 | **Parse + load** vào tầng raw | Airflow + Python + PostgreSQL | ✅ |
 | 3 | **dbt run** – staging → intermediate → marts | dbt (task trong DAG) | ✅ |
 | 4 | **dbt test** – kiểm tra chất lượng dữ liệu | dbt (task trong DAG) | ✅ |
-| 5 | **Load DuckDB** → dashboard | Airflow + DuckDB (extension `postgres`) | 🟡 DuckDB xong, dashboard chưa |
+| 5 | **Load DuckDB** → dashboard | Airflow + DuckDB → Streamlit | ✅ (dashboard bản đầu) |
 
 **Các container:**
 
@@ -93,6 +93,7 @@ flowchart LR
 | `elt-airflow-webserver` | Giao diện Airflow | 8080 |
 | `elt-airflow-scheduler` | Lập lịch, chạy task (LocalExecutor), chứa cả dbt | – |
 | `elt-selenium` | Chrome điều khiển từ xa (Selenium Grid 4.54) | 4444, xem trình duyệt: 7900 |
+| `elt-dashboard` | Dashboard Streamlit, chỉ **đọc** file DuckDB tầng marts | 8501 |
 
 ---
 
@@ -332,7 +333,7 @@ Nếu lượt 05:05 có danh mục bị bỏ qua, lượt sau chỉ cào lại �
 | Nhiều trường để dựng nhiều bảng, nhiều chỉ số | 🟡 | 23 cột; chưa có số lượng đã bán |
 | Task 3: `dbt run`, model có lineage | ✅ | Task `dbt_run` (17 model) + `dbt_docs_generate` |
 | Task 4: `dbt test` | ✅ | Task `dbt_test`: 70 test + 1 cảnh báo |
-| Task 5: load DuckDB → dashboard | 🟡 | Task `load_duckdb` xong; dashboard chưa làm |
+| Task 5: load DuckDB → dashboard | ✅ | Task `load_duckdb` + dashboard Streamlit (6 trang) |
 | Giả lập đăng nhập tài khoản cá nhân | ⛔ Không làm | Chỉ lấy dữ liệu công khai |
 
 ---
@@ -346,7 +347,8 @@ Nếu lượt 05:05 có danh mục bị bỏ qua, lượt sau chỉ cào lại �
 | 04/12 ✅ | Nạp DuckDB (task `load_duckdb`) |
 | Từ 05/12 | Để DAG **bật** – mỗi ngày bật máy là thêm một ngày dữ liệu (biến động giá cần nhiều ngày) |
 | 05–06/12 | Xem sơ đồ lineage `dbt docs` cho báo cáo |
-| 05–08/12 | **Dashboard** đọc `fnb_marts.duckdb` (công cụ cần chốt: Streamlit / Metabase / Superset) |
+| 05/12 ✅ | Dashboard Streamlit 6 trang (ECharts, theme warm-editorial) |
+| 05–08/12 | Hoàn thiện dashboard theo góp ý |
 | 07–13/12 | Viết và nộp **bản nháp** |
 | 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
 
@@ -392,7 +394,30 @@ Nhớ **ngắt kết nối** sau khi xem: file đang mở thì `load_duckdb` kh�
 
 DBeaver chỉ tải 200 dòng đầu – bấm `200+` ở thanh dưới để đếm tổng.
 
-### 7.4. Chạy dbt
+### 7.4. Dashboard (Streamlit)
+Mở <http://localhost:8501> (container `elt-dashboard` chạy cùng `docker compose up -d`).
+
+| Trang (`dashboard/app_pages/`) | Bảng marts | Nội dung |
+|---|---|---|
+| Tổng quan | `fct_price_daily`, `mart_category_compare`, `mart_promotion` | Thẻ KPI có xu hướng theo ngày, thẻ từng website, số sản phẩm theo nhóm, donut bậc giảm giá, **bản đồ nhiệt** % khuyến mãi nhóm × siêu thị |
+| So sánh siêu thị | `mart_category_compare` | Chọn chỉ số (đ/kg, đ/lít, % giảm…); "Bách Hóa Xanh rẻ hơn ở X/Y nhóm"; biểu đồ **ai rẻ hơn** (thanh màu của siêu thị rẻ hơn) |
+| Khuyến mãi | `mart_promotion` | Lọc siêu thị / nhóm hàng (lưu vào URL); donut bậc giảm; nhóm khuyến mãi nhiều nhất; 50 sản phẩm giảm sâu nhất kèm link |
+| Biến động giá | `fct_price_daily` | Tăng / giảm theo nhóm (2 chiều), phân bố mức thay đổi, thay đổi lớn nhất, **lịch sử giá** một sản phẩm |
+| Menu F&B | `mart_fnb_menu` | Khoảng giá theo nhóm món, combo / món lẻ, giá mỗi người của combo nhóm |
+| Chất lượng pipeline | `mart_crawl_quality` | **Đồng hồ** tỉ lệ danh mục thành công mỗi web, số dòng nạp và thời gian cào theo ngày |
+
+Thiết kế theo hướng dẫn chính thức đi kèm Streamlit 1.68: `st.navigation` + mỗi trang 1 file, biểu đồ `st.echarts_chart`,
+thẻ `st.metric(border=True, chart_data=...)`, theme mẫu **warm-editorial** (nền kem, có chế độ tối) trong
+`dashboard/.streamlit/config.toml`.
+
+- **Tự cập nhật:** dashboard đọc file DuckDB ở chế độ chỉ đọc, mở rồi đóng ngay (không giữ khóa file); dữ liệu được
+  cache theo thời điểm sửa file → sau khi DAG chạy `load_duckdb`, tải lại trang là thấy số liệu mới.
+- **Sửa giao diện:** code trong `dashboard/` được mount vào container, lưu file trang là tự tải lại; sửa
+  `ui.py` / `data.py` / theme thì `docker restart elt-dashboard`.
+- **Màu cố định theo website** trên mọi trang: Bách Hóa Xanh xanh ngọc, Lotte Mart đỏ gạch, Lotteria chàm (lấy từ bảng màu
+  của theme, đã kiểm tra phân biệt được với người mù màu, cả nền sáng và tối). Tăng giá đỏ / giảm giá xanh lá, luôn kèm nhãn.
+
+### 7.5. Chạy dbt
 ```powershell
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt deps && dbt seed && dbt run && dbt test"
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source freshness"
@@ -407,7 +432,7 @@ Chạy một phần: `dbt run -s marts` (một tầng), `dbt run -s int_product_
 Chạy lại riêng bước Transform mà không cào: Airflow → lượt chạy gần nhất → bấm ô `dbt_seed` → **Clear** (chọn kèm
 *Downstream*) → các task dbt và `load_duckdb` chạy lại.
 
-### 7.5. Thêm danh mục / website
+### 7.6. Thêm danh mục / website
 - **Danh mục:** thêm một dòng `{code, slug, group}` vào `plugins/fnb/categories.yaml`.
 - **Website:** thêm module trong `plugins/fnb/` (có `SITE`, `ORIGIN`, `page_url`, `crawl`, `parse`), đăng ký trong `registry.py`.
 - Sau khi sửa code trong `plugins/`: `docker compose restart airflow-scheduler airflow-webserver`.
@@ -437,6 +462,7 @@ elt-data-engineering-datn/
 │   ├── seeds/                     ✅ seed_category_groups.csv, seed_sites.csv
 │   └── dbt_project.yml            cấu hình 4 tầng
 ├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/fnb_marts.duckdb
+├── dashboard/                     Streamlit: streamlit_app.py, app_pages/ (6 trang), ui.py, data.py, Dockerfile
 ├── docker-compose.yml, Dockerfile, requirements*.txt
 └── .env (không commit)            mật khẩu – tạo từ .env.example
 ```

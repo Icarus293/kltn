@@ -1,12 +1,20 @@
--- Menu chuỗi F&B (Lotteria) theo ngày (grain: snapshot_date x product_key): giá, combo, khẩu phần,
--- giá mỗi người (combo ghi "2 NGƯỜI"...) và biến động giá so với lần thu thập trước.
-with menu as (
+-- Menu các chuỗi F&B (Lotteria, Domino's...) theo ngày (grain: snapshot_date x product_key): giá, combo,
+-- khẩu phần, giá mỗi người (combo ghi "2 NGƯỜI"...) và biến động giá so với lần thu thập trước.
+with unioned as (
+    select * from {{ ref('stg_lotteria__menu') }}
+    union all
+    select * from {{ ref('stg_dominos__menu') }}
+    union all
+    select * from {{ ref('stg_tch__menu') }}
+),
+
+menu as (
     select
         *,
         lag(snapshot_date) over w                          as prev_snapshot_date,
         lag(price_vnd)     over w                          as prev_price_vnd,
         min(snapshot_date) over (partition by product_key) as first_seen_date
-    from {{ ref('stg_lotteria__menu') }}
+    from unioned
     window w as (partition by product_key order by snapshot_date)
 )
 

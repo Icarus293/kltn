@@ -16,7 +16,8 @@ sources:
             tests:
               - not_null
               - accepted_values:
-                  values: ["bachhoaxanh", "lottemart", "lotteria"]
+                  values: ["bachhoaxanh", "lottemart", "lotteria", "cooponline", "kingfoodmart", "dominos", "sieuthigo",
+                           "thecoffeehouse"]
           - name: product_id
             tests: [not_null]
           - name: snapshot_date

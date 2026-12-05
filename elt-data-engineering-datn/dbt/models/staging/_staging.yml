@@ -38,8 +38,35 @@ models:
     tests: *product_tests
     columns: *product_columns
 
+  - name: stg_coop__products
+    description: "Sản phẩm Co.op Online theo ngày: giá, giảm giá, thương hiệu, đơn vị bán (bán theo Kg -> giá là đ/kg)."
+    tests: *product_tests
+    columns: *product_columns
+
+  - name: stg_kfm__products
+    description: >
+      Sản phẩm Kingfoodmart theo ngày: giá, giảm giá, đặt trước, suất khuyến mãi; nhóm chuẩn xếp lại theo
+      danh mục con trong URL (sub_category).
+    tests: *product_tests
+    columns: *product_columns
+
   - name: stg_lotteria__menu
     description: "Menu Lotteria theo ngày: nhóm món, khẩu phần, combo, giá bán và giá gốc."
+    tests: *product_tests
+    columns: *product_columns
+
+  - name: stg_dominos__menu
+    description: "Menu Domino's theo ngày: nhóm món, cỡ áp giá, combo, giá bán và giá gốc."
+    tests: *product_tests
+    columns: *product_columns
+
+  - name: stg_go__products
+    description: "Sản phẩm Siêu thị GO! theo ngày (giá áp theo siêu thị GO! An Lạc): giá, giảm giá, mã hàng."
+    tests: *product_tests
+    columns: *product_columns
+
+  - name: stg_tch__menu
+    description: "Menu The Coffee House theo ngày: nhóm món, giá."
     tests: *product_tests
     columns: *product_columns
 

@@ -91,7 +91,7 @@ models:
               values: ["1. dưới 10%", "2. 10–29%", "3. 30–49%", "4. từ 50%"]
 
   - name: mart_fnb_menu
-    description: "Menu Lotteria theo ngày: combo, khẩu phần, giá mỗi người, biến động giá."
+    description: "Menu các chuỗi F&B (Lotteria, Domino's) theo ngày: combo, khẩu phần, giá mỗi người, biến động giá."
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [snapshot_date, product_key]
