@@ -3,21 +3,32 @@
 -- Nguồn chữ: tìm trong quy cách web ghi cạnh giá trước (chỉ Bách Hóa Xanh có, vd. "4 hộp 180ml"),
 -- không thấy thì tìm trong tên sản phẩm (Lotte: "Lốc 24 Lon ... 320ml/Lon", "Gói 85G").
 -- Thứ tự ưu tiên:
---   1. Ghi rõ "khối lượng x số lượng" hoặc ngược lại: "18G x 12 Gói", "12 Gói x 5G", "25G x 6 Cái"
+--   1. Ghi rõ "khối lượng x số lượng" hoặc ngược lại: "18G x 12 Gói", "12 Gói x 5G", "25G x 6 Cái",
+--      kể cả không có chữ bao bì: "thùng 48x110ml", "180ml x 4"
 --      (tránh nhân 2 lần khi tên ghi cả tổng: "Cappuccino 216G (18G x 12 Gói)")
 --   2. Khối lượng / thể tích đầu tiên x số BAO BÌ ("Lốc 24 lon", "4 hộp") x số thùng ("3 thùng").
 --      Số MIẾNG bên trong ("Gói 216g (12 cái)") KHÔNG nhân: 216g đã là tổng.
 --   3. Hàng đếm: "Hộp 30 trứng" -> đ/quả; không có khối lượng mà có "6 viên" -> đ/viên.
 -- Lưu ý regex PostgreSQL: \y = ranh giới từ, \m = đầu từ (tránh đọc "c7 bịch" thành 7 bịch).
--- Lưu dạng BẢNG (khác các model intermediate còn lại là view): tách quy cách bằng regex tốn thời gian,
--- nhiều model phía sau dùng lại -> tính một lần mỗi lượt chạy thay vì tính lại ở mỗi lần truy vấn.
-{{ config(materialized='table') }}
+-- Nạp TĂNG DẦN (incremental): tách quy cách bằng regex tốn thời gian và dữ liệu tăng mỗi ngày -> mỗi lượt chỉ
+-- xử lý các ngày >= ngày mới nhất đã có trong bảng (tính lại cả ngày mới nhất vì trong ngày có thể nạp lại một
+-- website), rồi xóa + chèn đúng các ngày đó (delete+insert theo snapshot_date). Muốn tính lại toàn bộ (vd. sửa
+-- quy tắc tách): `dbt run -s int_product_pack_parsed+ --full-refresh`.
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='snapshot_date',
+    on_schema_change='append_new_columns'
+) }}
 {% set containers = "lon|chai|hộp|hủ|hũ|gói|bịch|túi|ly|cốc|tô|chén|khay|lọ|tuýp|bao" %}
 {% set pieces     = "cái|miếng|viên|thanh|que|cây|cuộn|vỉ" %}
 {% set uom        = "kg|gram|gr|g|ml|lít|lit|l" %}
 {% set num        = "\\d+(?:\\.\\d+)?" %}
 {% set size_x_count_re = "\\m(" ~ num ~ ")\\s*(" ~ uom ~ ")\\s*x\\s*(\\d+)\\s*(" ~ containers ~ "|" ~ pieces ~ ")\\y" %}
 {% set count_x_size_re = "\\m(\\d+)\\s*(" ~ containers ~ "|" ~ pieces ~ ")\\s*x\\s*(" ~ num ~ ")\\s*(" ~ uom ~ ")\\y" %}
+{# dạng không có chữ bao bì: "48x110ml", "4 x 180ml" / "180ml x 48" (thường gặp ở thùng sữa, lốc nước) #}
+{% set n_x_size_re  = "\\m(\\d{1,3})\\s*x\\s*(" ~ num ~ ")\\s*(" ~ uom ~ ")\\y" %}
+{% set size_x_n_re  = "\\m(" ~ num ~ ")\\s*(" ~ uom ~ ")\\s*x\\s*(\\d{1,3})\\y" %}
 {% set size_re      = "\\m(" ~ num ~ ")\\s*(" ~ uom ~ ")\\y" %}
 {% set container_re = "\\m(\\d+)\\s*(" ~ containers ~ ")\\y" %}
 {% set piece_re     = "\\m(\\d+)\\s*(" ~ pieces ~ ")\\y" %}
@@ -35,6 +46,9 @@ with base as (
         regexp_replace(regexp_replace(lower(replace(product_name, ',', '.')),
             '\s*[x×]\s*(\d)', ' x \1', 'g'), 'số\s*\d+', ' ', 'g')                                       as name_txt
     from {{ ref('int_products_deduped') }}
+    {% if is_incremental() %}
+    where snapshot_date >= (select max(snapshot_date) from {{ this }})
+    {% endif %}
 ),
 
 matched as (
@@ -42,6 +56,8 @@ matched as (
         *,
         {{ find | format(size_x_count_re, size_x_count_re) }} as m_sxc,   -- [1] cỡ [2] đơn vị đo [3] số lượng
         {{ find | format(count_x_size_re, count_x_size_re) }} as m_cxs,   -- [1] số lượng [3] cỡ [4] đơn vị đo
+        {{ find | format(n_x_size_re, n_x_size_re) }}         as m_nxs,   -- [1] số lượng [2] cỡ [3] đơn vị đo
+        {{ find | format(size_x_n_re, size_x_n_re) }}         as m_sxn,   -- [1] cỡ [2] đơn vị đo [3] số lượng
         {{ find | format(size_re, size_re) }}                 as m_size,
         {{ find | format(container_re, container_re) }}       as m_container,
         {{ find | format(piece_re, piece_re) }}               as m_piece,
@@ -55,9 +71,10 @@ parsed as (
         *,
         case when pack_txt ~ '{{ size_re }}' or pack_txt ~ '{{ container_re }}' then pack_txt else name_txt end
                                                                         as pack_source,   -- chữ đã dùng (để soát)
-        (m_sxc is not null or m_cxs is not null)                        as is_explicit_multipack,
-        coalesce(m_sxc[1], m_cxs[3], m_size[1])::numeric                as unit_size,
-        case coalesce(m_sxc[2], m_cxs[4], m_size[2])
+        (m_sxc is not null or m_cxs is not null or m_nxs is not null or m_sxn is not null)
+                                                                        as is_explicit_multipack,
+        coalesce(m_sxc[1], m_cxs[3], m_nxs[2], m_sxn[1], m_size[1])::numeric as unit_size,
+        case coalesce(m_sxc[2], m_cxs[4], m_nxs[3], m_sxn[2], m_size[2])
             when 'kg' then 'kg'
             when 'gram' then 'g' when 'gr' then 'g' when 'g' then 'g'
             when 'ml' then 'ml'
@@ -67,7 +84,7 @@ parsed as (
         -- đứng TRƯỚC khối lượng ("Lốc 24 lon 320ml", "4 hộp 180ml"). Đứng sau ("Hộp 272g (16 gói)")
         -- nghĩa là khối lượng đã là tổng -> không nhân.
         -- Số bao bì phải từ 1 đến 100: loại số trong tên thương hiệu ("Bia 1664 lon", "Tea 365 Chai").
-        coalesce(m_sxc[3], m_cxs[1],
+        coalesce(m_sxc[3], m_cxs[1], m_nxs[1], m_sxn[3],
             case when m_container[1]::int not between 1 and 100 then null
                  when m_size is null
                    or (pack_txt ~ '{{ size_re }}'

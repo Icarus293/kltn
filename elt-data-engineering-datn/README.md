@@ -12,7 +12,7 @@
 | Dữ liệu raw | ✅ 3 ngày (03–05/12) – từ 05/12: **~33.900 dòng/ngày** |
 | **T**ransform – dbt tầng **staging** | ✅ 9 model (mỗi nguồn 1 model) + 2 seed |
 | dbt tầng **intermediate** (4 model) và **marts** (9 bảng) | ✅ Tổng **110 test đạt** + 1 cảnh báo |
-| `dbt seed → run → test → docs` trong DAG | ✅ Tự chạy sau mỗi lượt nạp dữ liệu mới |
+| `dbt seed → run → test → docs` trong DAG | ✅ Tự chạy sau mỗi lượt nạp dữ liệu mới; DAG riêng **`transform_only`** chạy lại dbt + DuckDB không cần cào |
 | Nạp DuckDB (`load_duckdb`) | ✅ Tự chạy sau `dbt_test` – 9 bảng marts → `fnb_marts.duckdb` |
 | Dashboard **Streamlit** (container `elt-dashboard`) | ✅ 6 trang, biểu đồ ECharts, theme màu kem – <http://localhost:8501> |
 
@@ -278,6 +278,7 @@ Quy tắc tách quy cách (rút ra từ dữ liệu thực tế):
 | `18G x 12 Gói`, `12 Gói x 5G` | Ghi rõ khối lượng × số lượng → ưu tiên | 216g, 60g |
 | `216g (Gói 12 cái)` | Số miếng / cái bên trong → không nhân | 216g |
 | `3 thùng 24 chai 500ml` | Thêm hệ số thùng / lốc | 36 lít |
+| `Thùng 48x110ml`, `180ml x 4` | Số lượng × dung tích, không có chữ bao bì | 5.280ml, 720ml |
 | `Hộp 30 trứng` | Tính theo quả | đ/quả |
 | `Bia 1664 lon`, `Nui Số 73` | Số trong tên thương hiệu → bỏ (chỉ nhận 1–100, bỏ "số N") | 330ml, 500g |
 
@@ -285,8 +286,14 @@ Kiểm tra chéo với đơn giá đ/kg Bách Hóa Xanh ghi sẵn trên web: **k
 (test `assert_bhx_unit_price_matches_web`, mức cảnh báo – phần lệch là thịt / rau bán theo khối lượng gần đúng).
 Phát hiện thêm: Bách Hóa Xanh tính đơn giá lúc theo giá gốc (rau củ), lúc theo giá flash sale (thịt).
 
-`int_product_pack_parsed` lưu dạng **bảng** thay vì view: tách quy cách bằng regex tốn thời gian và nhiều model phía sau
-dùng lại, nên tính một lần mỗi lượt chạy (giảm thời gian dựng marts từ ~55 giây xuống ~30 giây).
+`int_product_pack_parsed` **nạp tăng dần** (incremental, `delete+insert` theo ngày): mỗi lượt chỉ tách quy cách cho
+**ngày mới nhất** (tính lại cả ngày đó vì trong ngày có thể nạp lại một website) thay vì toàn bộ lịch sử – thời gian
+không tăng theo số ngày dữ liệu (đo 05/12: dựng toàn bộ 147 giây, tăng dần 87 giây). Sửa quy tắc tách thì dựng lại
+toàn bộ: `dbt run -s int_product_pack_parsed+ --full-refresh` hoặc DAG `transform_only` với `full_refresh = true`.
+
+Tỉ lệ tách được quy cách (05/12): Lotte 98,8% · Bách Hóa Xanh 98,7% · GO! 96,8% · Kingfoodmart 96,3% · Co.op 95,8%.
+Quy tắc bổ sung 05/12: dạng **"N x dung tích" không có chữ bao bì** (`thùng 48x110ml`, `180ml x 4`) – trước đó chỉ đọc
+110ml, làm đơn giá sữa tươi Co.op bị đội ~48 lần.
 
 **Marts đã có** (mô hình hình sao + bảng tổng hợp sẵn cho dashboard):
 
@@ -367,7 +374,8 @@ Nếu lượt 05:05 có danh mục bị bỏ qua, lượt sau chỉ cào lại �
 | 05/12 ✅ | Sơ đồ lineage `dbt docs` dạng file tĩnh (mục 7.5) |
 | 05/12 ✅ | Dashboard Streamlit 6 trang (ECharts, theme warm-editorial) |
 | 05/12 ✅ | Thêm 5 nguồn (Co.op Online, Kingfoodmart, GO!, Domino's, The Coffee House); cào 3 web song song |
-| 06–08/12 | Tăng tốc GO! (cào theo danh mục con); DAG `transform_only`; dbt nạp tăng dần; hoàn thiện dashboard theo góp ý |
+| 05/12 ✅ | DAG `transform_only`; dbt nạp tăng dần; bộ query khám phá `sql/kham_pha_du_lieu.sql`; dashboard: tìm sản phẩm ở mọi siêu thị, so sánh các chuỗi F&B |
+| 06–08/12 | Tăng tốc GO! (cào theo danh mục con); hoàn thiện dashboard theo góp ý |
 | 07–13/12 | Viết và nộp **bản nháp** |
 | 21–27/12 | Bảo vệ (lúc đó có ~3 tuần dữ liệu theo ngày) |
 
@@ -409,6 +417,10 @@ select * from marts.mart_category_compare order by snapshot_date desc, sort_orde
 select site, category, status, coverage_pct, error from raw._ingestion_log
 where snapshot_date = current_date order by finished_at desc;                                      -- nhật ký hôm nay
 ```
+**Bộ query soạn sẵn:** mở file [`sql/kham_pha_du_lieu.sql`](sql/kham_pha_du_lieu.sql) trong DBeaver – 36 câu chia theo tầng
+(tổng quan kho, raw, nhật ký thu thập, staging, intermediate, marts, kiểm tra chất lượng), đủ 8 website, "mới nhất"
+tính theo từng website; đặt con trỏ vào câu rồi Ctrl+Enter. Chỉ có SELECT, không sửa dữ liệu.
+
 **File DuckDB** (`data/duckdb/fnb_marts.duckdb`): DBeaver → New Connection → DuckDB → chọn file, bật **Read-only**.
 Nhớ **ngắt kết nối** sau khi xem: file đang mở thì `load_duckdb` không thay được (task tự thử lại 3 lần, cách 30 giây).
 
@@ -420,10 +432,10 @@ Mở <http://localhost:8501> (container `elt-dashboard` chạy cùng `docker com
 | Trang (`dashboard/app_pages/`) | Bảng marts | Nội dung |
 |---|---|---|
 | Tổng quan | `fct_price_daily`, `mart_category_compare`, `mart_promotion` | Thẻ KPI có xu hướng theo ngày, thẻ từng website, số sản phẩm theo nhóm, donut bậc giảm giá, **bản đồ nhiệt** % khuyến mãi nhóm × siêu thị |
-| So sánh siêu thị | `mart_category_compare` | Chọn chỉ số (đ/kg, đ/lít, % giảm…); "Bách Hóa Xanh rẻ hơn ở X/Y nhóm"; biểu đồ **ai rẻ hơn** (thanh màu của siêu thị rẻ hơn) |
+| So sánh siêu thị | `mart_category_compare`, `fct_price_daily` | Chọn chỉ số (đ/kg, đ/lít, % giảm…); siêu thị rẻ / đắt nhất ở nhiều nhóm nhất; **chỉ số giá** (100 = mức giữa) theo nhóm × siêu thị; ô **tìm sản phẩm ở mọi siêu thị** (so đơn giá chuẩn, chỉ ra nơi rẻ nhất) |
 | Khuyến mãi | `mart_promotion` | Lọc siêu thị / nhóm hàng (lưu vào URL); donut bậc giảm; nhóm khuyến mãi nhiều nhất; 50 sản phẩm giảm sâu nhất kèm link |
 | Biến động giá | `fct_price_daily` | Tăng / giảm theo nhóm (2 chiều), phân bố mức thay đổi, thay đổi lớn nhất, **lịch sử giá** một sản phẩm |
-| Menu F&B | `mart_fnb_menu` | Khoảng giá theo nhóm món, combo / món lẻ, giá mỗi người của combo nhóm |
+| Menu F&B | `mart_fnb_menu` | **So sánh 3 chuỗi** (số món, giá giữa món lẻ / combo); theo từng chuỗi: khoảng giá theo nhóm món, combo / món lẻ, giá mỗi người |
 | Chất lượng pipeline | `mart_crawl_quality` | **Đồng hồ** tỉ lệ danh mục thành công mỗi web, số dòng nạp và thời gian cào theo ngày |
 
 Thiết kế theo hướng dẫn chính thức đi kèm Streamlit 1.68: `st.navigation` + mỗi trang 1 file, biểu đồ `st.echarts_chart`,
@@ -452,6 +464,9 @@ trong DAG đã tự kiểm tra và cài khi thiếu).
 Chạy một phần: `dbt run -s marts` (một tầng), `dbt run -s int_product_pack_parsed+` (một model và mọi model phía sau),
 `dbt test -s mart_promotion` (test của một model).
 
+**DAG `transform_only`** (không có lịch, bấm ▶ để chạy): `dbt_seed → dbt_run → dbt_test → dbt_docs_generate ‖ load_duckdb`,
+không cào website. Tham số: `full_refresh` (dựng lại toàn bộ model nạp tăng dần), `select` (chỉ chạy một phần, cú pháp dbt).
+
 Chạy lại mà **không cào lại**:
 
 | Muốn | Cách |
@@ -459,10 +474,10 @@ Chạy lại mà **không cào lại**:
 | Chỉ cào phần còn thiếu hôm nay | Trigger bình thường (không bật `force`) – (web, danh mục) đã có trong ngày tự bỏ qua |
 | Chỉ cào 1 web / vài danh mục | Trigger w/ config: điền `sites` / `categories` |
 | Parse lại từ HTML đã lưu (sửa parser) | Bấm ô `parse_load_site` → **Clear** kèm *Downstream* |
-| Chỉ chạy lại dbt + DuckDB | Bấm ô `dbt_seed` → **Clear** kèm *Downstream* |
+| Chỉ chạy lại dbt + DuckDB | DAG **`transform_only`** → ▶ (hoặc bấm ô `dbt_seed` của lượt `crawl_fnb` → **Clear** kèm *Downstream*) |
 
-**Sơ đồ lineage:** `docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt docs generate --static"`
-rồi mở file `dbt/target/static_index.html` bằng trình duyệt → nút **View Lineage Graph** (góc dưới phải).
+**Sơ đồ lineage:** mỗi lượt DAG tự sinh file `dbt/target/static_index.html` (`dbt docs generate --static`) – mở bằng
+trình duyệt → nút **View Lineage Graph** (góc dưới phải).
 
 ### 7.6. Thêm danh mục / website
 - **Danh mục:** thêm một dòng `{code, slug, group}` vào `plugins/fnb/categories.yaml`.
@@ -479,6 +494,7 @@ rồi mở file `dbt/target/static_index.html` bằng trình duyệt → nút **
 elt-data-engineering-datn/
 ├── dags/
 │   ├── dag_crawl_fnb.py           DAG chính: crawl → parse/load → dbt seed/run/test/docs → DuckDB
+│   ├── dag_transform_only.py      chỉ dbt + DuckDB (không cào) – chạy tay
 │   └── dag_smoke_test.py          kiểm tra môi trường – chạy tay
 ├── plugins/fnb/                   mã thu thập
 │   ├── base.py                    khuôn dữ liệu, robots.txt, điều khiển Selenium
@@ -497,6 +513,7 @@ elt-data-engineering-datn/
 │   ├── seeds/                     ✅ seed_category_groups.csv, seed_sites.csv
 │   └── dbt_project.yml            cấu hình 4 tầng
 ├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/fnb_marts.duckdb
+├── sql/kham_pha_du_lieu.sql       36 query khám phá dữ liệu theo tầng (mở bằng DBeaver)
 ├── dashboard/                     Streamlit: streamlit_app.py, app_pages/ (6 trang), ui.py, data.py, Dockerfile
 ├── docker-compose.yml, Dockerfile, requirements*.txt
 └── .env (không commit)            mật khẩu – tạo từ .env.example
@@ -541,7 +558,5 @@ elt-data-engineering-datn/
 - **Tách quy cách chưa trọn:** ~1,2% sản phẩm không có khối lượng trong tên / quy cách, hoặc ghi kiểu hiếm (`Lot 100 Gói 150G`).
 - **Chưa ghép được cùng một sản phẩm giữa các siêu thị:** mỗi web một kiểu mã, tên ghi khác nhau → hiện so theo nhóm, dùng đơn giá trung vị.
 - Tên món Lotteria hiển thị không dấu / tiếng Anh theo đúng website.
-- **dbt dựng lại toàn bộ mỗi lượt:** dữ liệu càng nhiều ngày, `int_product_pack_parsed` càng lâu.
-  Khi cần có thể chuyển sang nạp tăng dần (`incremental`) – chỉ xử lý ngày mới.
 - **File DuckDB đang được mở** (ví dụ DBeaver) thì `load_duckdb` không thay được file → task thử lại rồi báo đỏ.
-- **Tách quy cách** mới kiểm định kỹ trên Bách Hóa Xanh và Lotte (~98,7%); 3 siêu thị mới chưa đo tỉ lệ tách được.
+- **Tách quy cách** chưa trọn ~1–4% mỗi siêu thị; kiểm tra chéo với đơn giá web ghi sẵn mới có ở Bách Hóa Xanh.
