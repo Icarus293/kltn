@@ -2,6 +2,12 @@
 # Build context = thư mục gốc project (xem docker-compose.yml); code dashboard ở dashboard/.
 FROM python:3.12-slim
 
+# Vá bảo mật gói hệ điều hành (Debian) có sẵn bản sửa – vd. openssl, libzstd (quét bằng Trivy).
+# Không cài thêm gói nào; xóa cache apt để image không phình to.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && apt-get clean && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY docker/dashboard/requirements.txt docker/dashboard/constraints.txt ./
 # constraints.txt khóa đúng phiên bản mọi gói (không tự nâng cấp khi build lại)

@@ -107,6 +107,19 @@ flowchart LR
 
 Nâng cấp một thư viện: sửa bản trong file `constraints` tương ứng → `docker compose build` → chạy thử → commit.
 
+**Lỗ hổng bảo mật của image dashboard** (dashboard là phần được mở ra ngoài qua Cloudflare). Có thể quét bằng Trivy:
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL elt-datn-dashboard:latest
+```
+
+- Dockerfile dashboard chạy `apt-get upgrade` để cài các bản vá Debian đã phát hành (vd. openssl, libzstd).
+  Muốn nhận bản vá mới thì build lại: `docker compose build --pull dashboard`.
+- Gói Python: không có lỗ hổng HIGH/CRITICAL.
+- Còn lại là lỗ hổng trong gói nền của Debian (util-linux, ncurses, systemd-libs, sqlite, perl-base). Debian chưa có bản vá
+  (trạng thái *affected* hoặc *fix_deferred*), nên tự hết khi build lại sau khi Debian phát hành bản vá.
+  Mức rủi ro thấp: container chỉ chạy Streamlit, đọc file DuckDB ở chế độ chỉ đọc (`:ro`) và không dùng các công cụ này.
+
 ---
 
 ## 3. Hành trình triển khai
