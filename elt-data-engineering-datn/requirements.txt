@@ -1,7 +1,8 @@
 # =============================================================================
 #  Python libs cài vào môi trường Airflow.
-#  Dockerfile cài kèm constraints chính thức của Airflow 2.10.5 / Python 3.12,
-#  nên lib nào có trong constraints thì để KHÔNG pin version (pin lệch => build lỗi).
+#  Phiên bản cụ thể của MỌI gói (kể cả phụ thuộc) khóa trong constraints.txt – chốt từ môi trường đang
+#  chạy ổn, dựa trên constraints chính thức của Airflow 2.10.5 / Python 3.12. Ở đây để KHÔNG pin
+#  version (pin lệch với constraints => build lỗi).
 #  dbt nằm ở requirements-dbt.txt (cài trong venv riêng để tránh xung đột).
 # =============================================================================
 

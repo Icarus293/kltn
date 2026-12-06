@@ -1,5 +1,5 @@
 # =============================================================================
-#  dbt: cài trong virtualenv riêng /opt/dbt_venv (xem Dockerfile).
+#  dbt: cài trong virtualenv riêng /opt/dbt_venv (xem Dockerfile); bản cụ thể khóa trong constraints-dbt.txt.
 #  duckdb pin trùng version với môi trường Airflow (constraints 2.10.5 => 1.1.3)
 #  để Airflow và dbt cùng đọc/ghi được một file .duckdb.
 # =============================================================================

@@ -2,8 +2,9 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt constraints.txt ./
+# constraints.txt khóa đúng phiên bản mọi gói (không tự nâng cấp khi build lại)
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 COPY . .
 EXPOSE 8501

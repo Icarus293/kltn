@@ -25,18 +25,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # ---- dbt trong virtualenv riêng --------------------------------------------
-COPY requirements-dbt.txt /tmp/requirements-dbt.txt
+# constraints-dbt.txt khóa đúng phiên bản dbt + phụ thuộc (không tự nâng cấp khi build lại)
+COPY requirements-dbt.txt constraints-dbt.txt /tmp/
 RUN python -m venv /opt/dbt_venv \
   && /opt/dbt_venv/bin/pip install --no-cache-dir --upgrade pip \
-  && /opt/dbt_venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+  && /opt/dbt_venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt -c /tmp/constraints-dbt.txt \
   && ln -s /opt/dbt_venv/bin/dbt /usr/local/bin/dbt \
-  && rm /tmp/requirements-dbt.txt
+  && rm /tmp/requirements-dbt.txt /tmp/constraints-dbt.txt
 
 USER airflow
 
-# ---- Lib Python cho Airflow, ràng buộc bằng constraints chính thức ------------
-COPY requirements.txt /opt/airflow/requirements.txt
+# ---- Lib Python cho Airflow, khóa phiên bản bằng constraints.txt trong repo ---------
+# constraints.txt chốt từ môi trường đang chạy ổn (dựa trên constraints chính thức của Airflow 2.10.5 /
+# Python 3.12, cộng các gói riêng như selenium, gspread) -> build lại luôn ra đúng các bản này,
+# không phụ thuộc file tải từ internet lúc build.
+COPY requirements.txt constraints.txt /opt/airflow/
 RUN pip install --no-cache-dir \
       "apache-airflow==${AIRFLOW_VERSION}" \
       -r /opt/airflow/requirements.txt \
-      --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+      --constraint /opt/airflow/constraints.txt

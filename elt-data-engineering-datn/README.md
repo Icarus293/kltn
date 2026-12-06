@@ -94,6 +94,18 @@ flowchart LR
 | `elt-selenium` | Chrome điều khiển từ xa (Selenium Grid 4.54), **tối đa 3 phiên** cùng lúc | 4444, xem trình duyệt: 7900 |
 | `elt-dashboard` | Dashboard Streamlit, chỉ **đọc** file DuckDB tầng marts | 8501 |
 
+**Khóa phiên bản thư viện** (không tự nâng cấp khi build lại, tránh lỗi bất ngờ): mỗi môi trường có một cặp
+`requirements` (**cần** gói gì) + `constraints` (gói đó và mọi gói phụ thuộc **đúng bản nào**), chốt từ môi trường
+đang chạy ổn ngày 06/12/2026 và đã kiểm tra build lại khớp 100%:
+
+| Môi trường | Cần gói gì | Khóa phiên bản | Số gói |
+|---|---|---|---|
+| Airflow (scheduler, webserver) | `requirements.txt` | `constraints.txt` (dựa trên constraints chính thức Airflow 2.10.5 / Python 3.12) | 384 |
+| dbt (virtualenv `/opt/dbt_venv`) | `requirements-dbt.txt` | `constraints-dbt.txt` | 56 |
+| Dashboard | `dashboard/requirements.txt` | `dashboard/constraints.txt` | 36 |
+
+Nâng cấp một thư viện: sửa bản trong file `constraints` tương ứng → `docker compose build` → chạy thử → commit.
+
 ---
 
 ## 3. Hành trình triển khai
@@ -527,7 +539,9 @@ elt-data-engineering-datn/
 ├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/fnb_marts.duckdb
 ├── sql/kham_pha_du_lieu.sql       36 query khám phá dữ liệu theo tầng (mở bằng DBeaver)
 ├── dashboard/                     Streamlit: streamlit_app.py, app_pages/ (6 trang), ui.py, data.py, Dockerfile
-├── docker-compose.yml, Dockerfile, requirements*.txt
+├── docker-compose.yml, Dockerfile
+├── requirements.txt, requirements-dbt.txt     cần gói gì
+├── constraints.txt, constraints-dbt.txt       khóa đúng phiên bản (dashboard/ có cặp riêng)
 └── .env (không commit)            mật khẩu – tạo từ .env.example
 ```
 
