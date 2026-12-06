@@ -1,0 +1,28 @@
+services:
+  selenium:
+    image: selenium/standalone-chromium:latest
+    shm_size: 2gb
+    ports:
+      - "127.0.0.1:4444:4444"   # WebDriver
+      - "127.0.0.1:7900:7900"   # xem trinh duyet, mat khau: secret
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4444/status | grep -Eq '\"ready\": *true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  airflow:
+    build: .
+    command: standalone
+    depends_on:
+      selenium:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      SELENIUM_URL: http://selenium:4444
+      RAW_DIR: /opt/airflow/data/raw
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./data:/opt/airflow/data
