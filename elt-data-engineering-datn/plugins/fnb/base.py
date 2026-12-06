@@ -171,11 +171,13 @@ class Browser:
     - Không đăng nhập, không điền form, không vượt CAPTCHA.
     """
 
-    def __init__(self, origin: str, block_images: bool = False):
+    def __init__(self, origin: str, block_images: bool = False, headless: bool = True):
         """block_images: không tải ảnh (jpg/png/webp/gif) – dùng cho web có danh sách rất dài (hàng trăm thẻ,
         mỗi thẻ một ảnh): trình duyệt nhẹ hơn nhiều và giảm băng thông cho website; dữ liệu giá không nằm trong ảnh."""
         self.origin = origin
         self.block_images = block_images
+        # headless=False: Chrome có giao diện, xem trực tiếp qua noVNC http://localhost:7900 (để quay demo)
+        self.headless = headless
         self.host = urlsplit(origin).hostname
         self.robots = load_robots(origin)
         self.driver = None
@@ -185,7 +187,8 @@ class Browser:
         from selenium import webdriver
 
         opts = webdriver.ChromeOptions()
-        opts.add_argument("--headless=new")
+        if self.headless:
+            opts.add_argument("--headless=new")
         opts.add_argument("--window-size=1366,900")
         self.driver = webdriver.Remote(command_executor=SELENIUM_URL, options=opts)
         self.driver.set_page_load_timeout(60)

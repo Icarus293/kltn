@@ -30,6 +30,9 @@ const b = [...document.querySelectorAll('button')].filter(
 if (b) { b.click(); return true } return false;"""
 PRICE = re.compile(r"(\d{1,3}(?:[.,]\d{3})+|\d+)\s*đ")
 MORE_PAUSE = 1.5     # giây nghỉ sau mỗi lần bấm "Xem thêm" (chỉ là 1 request API, không tải lại trang)
+STALE_WAIT = 3.0     # chưa thấy sản phẩm mới -> chờ thêm (máy chủ GO! trả các trang sau chậm dần)
+STALE_LIMIT = 5      # 5 lần bấm liền không thêm sản phẩm -> coi là hết (06/12: dừng sau 3 lần thì thiếu
+                     # nhiều – Đồ uống 108/748 – khi máy chủ chậm)
 
 
 def page_url(slug: str) -> str:
@@ -55,7 +58,7 @@ def _load_all(browser: Browser, max_clicks: int = 150) -> tuple[int, int]:
     """Bấm "Xem thêm sản phẩm" đến hết, nghỉ MORE_PAUSE giây sau mỗi lần bấm.
 
     Nút có thể bị coi là "ẩn" (sau lần bấm đầu, hoặc khi không tải ảnh) nhưng vẫn bấm được bằng JS -> có nút là
-    bấm; dừng khi hết nút hoặc 3 lần bấm liền không thêm sản phẩm.
+    bấm; dừng khi hết nút hoặc STALE_LIMIT lần bấm liền không thêm sản phẩm (mỗi lần như vậy chờ thêm STALE_WAIT).
     Đo 05–06/12 (danh mục Sữa, ~860 sản phẩm): cuộn + bấm + nghỉ 2 lần 2,5 giây, có tải ảnh: 25 phút; cách này
     + không tải ảnh: 11 phút. Chờ "đến khi số thẻ tăng" chậm hơn (18 phút) vì API của GO! trả trang sau chậm dần;
     gọi thẳng API thì không được (API yêu cầu chữ ký bảo mật do trang tạo – không né cơ chế này)."""
@@ -75,9 +78,12 @@ def _load_all(browser: Browser, max_clicks: int = 150) -> tuple[int, int]:
         clicks += 1
         time.sleep(MORE_PAUSE)
         now = browser.count(CARD_CSS)
+        if now <= last:                     # máy chủ trả chậm: chờ thêm rồi đếm lại trước khi coi là "hết"
+            time.sleep(STALE_WAIT)
+            now = browser.count(CARD_CSS)
         stale = stale + 1 if now <= last else 0
         last = max(last, now)
-        if stale >= 3:
+        if stale >= STALE_LIMIT:
             break
     return last, clicks
 

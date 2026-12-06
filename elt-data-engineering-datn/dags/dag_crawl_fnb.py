@@ -23,6 +23,8 @@ Bước Transform (dbt, staging -> intermediate -> marts) chỉ chạy khi lư�
 chặn dbt chạy trên dữ liệu của các website còn lại. dbt_test lỗi -> task đỏ, không sinh tài liệu lineage.
 
 Trigger tay một phần: {"sites": ["lottemart"], "categories": ["thit_heo"]}; thu thập lại: {"force": true}
+Quay demo: {"show_browser": true} -> Chrome hiện giao diện, xem trực tiếp tại http://localhost:7900 (mật khẩu
+mặc định của image Selenium: secret); nên chọn 1 website ở ô sites để chỉ có 1 cửa sổ.
 """
 
 import os
@@ -57,6 +59,9 @@ DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "
         "sites": Param([], type=["null", "array"],
                        description="Để trống = tất cả website. Mỗi dòng một tên: lottemart / bachhoaxanh / lotteria"),
         "force": Param(False, type="boolean", description="True = thu thập lại dù hôm nay đã có dữ liệu"),
+        "show_browser": Param(False, type="boolean",
+                              description="True = hiện trình duyệt để quay demo (xem tại http://localhost:7900); "
+                                          "chạy chậm hơn, nên chọn 1 website"),
     },
     tags=["ingestion", "web", "fnb", "selenium"],
 )
@@ -113,8 +118,8 @@ def crawl_fnb():
         return targets
 
     # 3 website cào song song (service selenium cho 3 phiên); mỗi website vẫn tuần tự từng trang, nghỉ PAGE_DELAY
-    @task(max_active_tis_per_dagrun=3, execution_timeout=timedelta(minutes=90))
-    def crawl_site(target: dict) -> dict:
+    @task(max_active_tis_per_dagrun=3, execution_timeout=timedelta(minutes=150))  # GO! ~60–90 phút
+    def crawl_site(target: dict, params=None) -> dict:
         """Bước 1 – Extract: Selenium mở từng danh mục, tải đủ sản phẩm, lưu HTML gốc ra đĩa."""
         from fnb.base import Browser
         from fnb.registry import get_site
@@ -123,7 +128,10 @@ def crawl_fnb():
         site = target["site"]
         module = get_site(site)
         pages = []
-        with Browser(module.ORIGIN, block_images=getattr(module, "BLOCK_IMAGES", False)) as browser:
+        demo = bool((params or {}).get("show_browser"))
+        # chế độ demo: hiện trình duyệt và tải cả ảnh cho dễ nhìn
+        with Browser(module.ORIGIN, block_images=getattr(module, "BLOCK_IMAGES", False) and not demo,
+                     headless=not demo) as browser:
             for cat in target["categories"]:
                 started = pendulum.now(VN_TZ)
                 t0 = time.monotonic()

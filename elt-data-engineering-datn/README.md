@@ -1,6 +1,6 @@
 # Hệ thống ELT thu thập giá thực phẩm & đồ uống
 
-> Đồ án tốt nghiệp – Ngô Anh Tuấn (2174802010464) · Cập nhật: **05/12/2026**
+> Đồ án tốt nghiệp – Ngô Anh Tuấn (2174802010464) · Cập nhật: **06/12/2026**
 >
 > Hệ thống **tự động** thu thập giá sản phẩm hằng ngày từ website siêu thị và chuỗi F&B bằng **Selenium**,
 > điều phối bằng **Airflow**, lưu vào **PostgreSQL**, biến đổi theo **dbt 4 tầng**, chạy toàn bộ bằng **Docker**.
@@ -9,7 +9,7 @@
 |---|---|
 | Hạ tầng Docker (PostgreSQL, Airflow, Selenium) | ✅ Chạy ổn định |
 | **E**xtract + **L**oad: DAG `crawl_fnb` thu thập **8 website** (5 siêu thị + 3 chuỗi F&B), 184 danh mục, **3 web song song** | ✅ Tự chạy mỗi ngày 05:05 |
-| Dữ liệu raw | ✅ 3 ngày (03–05/12) – từ 05/12: **~33.900 dòng/ngày** |
+| Dữ liệu raw | ✅ 4 ngày (03–06/12) – từ 05/12: **~33.000–34.000 sản phẩm/ngày**, 8 website |
 | **T**ransform – dbt tầng **staging** | ✅ 9 model (mỗi nguồn 1 model) + 2 seed |
 | dbt tầng **intermediate** (4 model) và **marts** (9 bảng) | ✅ Tổng **110 test đạt** + 1 cảnh báo |
 | `dbt seed → run → test → docs` trong DAG | ✅ Tự chạy sau mỗi lượt nạp dữ liệu mới; DAG riêng **`transform_only`** chạy lại dbt + DuckDB không cần cào |
@@ -109,6 +109,7 @@ flowchart LR
 | 03/12 | **Chuyển sang thực phẩm & đồ uống** | Bỏ mảng điện máy. Gộp Selenium vào hệ thống chính; viết `plugins/fnb` + DAG `crawl_fnb` (tách bước crawl / parse). Mở rộng lên **104 danh mục**, ~**11.400 dòng/ngày** |
 | 04/12 | Ổn định + dbt | Danh mục lỗi được **bỏ qua** thay vì làm hỏng cả lượt chạy. Chốt **dbt 4 tầng**, hoàn thành **staging**, **intermediate** (tách quy cách → đơn giá chuẩn) và **marts** (mô hình hình sao + bảng tổng hợp). Nối `dbt seed → run → test → docs` và **nạp DuckDB** vào DAG → luồng tự động trọn từ web đến DuckDB |
 | 05/12 | **Mở rộng nguồn + dashboard** | Thêm **Co.op Online, Kingfoodmart, Siêu thị GO!, Domino's, The Coffee House** → 8 website, ~33.900 dòng/ngày. Cho phép chọn **1 cửa hàng cố định** khi web bắt buộc (GO! An Lạc). Cào **3 web song song**. Dashboard **Streamlit** 6 trang (ECharts) |
+| 06/12 | Tăng tốc + ổn định GO! | Không tải ảnh, bấm "Xem thêm" bền hơn (dừng sau 5 lần liền không có sản phẩm mới, mỗi lần chờ thêm 3 giây) → danh mục Sữa 25 → 11–15 phút, Đồ uống lấy đủ ~1.000 sản phẩm; giới hạn mỗi task cào 150 phút; chế độ **hiện trình duyệt** để quay demo; dọn lịch sử chạy thử / lỗi trên Airflow |
 
 ---
 
@@ -123,7 +124,7 @@ Số liệu ngày 05/12/2026:
 | **Co.op Online** | Siêu thị | 44 | **11.710** | Bấm "Xem thêm sản phẩm" đến đủ "(N sản phẩm)" | **100%** | ~36 phút |
 | **Lotte Mart** (kho `vi-nsg`) | Siêu thị | 17 nhóm cha | ~9.100 (8.437 khác nhau) | Cuộn trang đến đủ "N sản phẩm" | **100%** | ~15 phút |
 | **Kingfoodmart** | Siêu thị (cao cấp) | 13 danh mục lớn | ~6.500 | Cuộn tải tiếp (infinite scroll) | ~71% (trang ngừng tải trước khi đủ số công bố) | ~14 phút |
-| **Siêu thị GO!** (GO! An Lạc) | Siêu thị (đại siêu thị) | 16 | ~4.800 | Xác nhận siêu thị, bấm "Xem thêm sản phẩm" (~14 sp/lần) | Web không ghi tổng | ~70 phút |
+| **Siêu thị GO!** (GO! An Lạc) | Siêu thị (đại siêu thị) | 16 | ~4.800–5.000 | Xác nhận siêu thị, bấm "Xem thêm sản phẩm" (~10–14 sp/lần), **không tải ảnh** | Web không ghi tổng | ~60–90 phút |
 | **Bách Hóa Xanh** | Siêu thị | 86 danh mục con | ~2.200 | Bấm "Xem thêm" đến hết nút | Web không ghi tổng | ~22 phút |
 | **The Coffee House** | Chuỗi cà phê | 1 menu (11 nhóm) | 74 món | Trang `/order` hiện sẵn menu | – | < 1 phút |
 | **Domino's Pizza** | Chuỗi pizza | 6 nhóm món | 68 món | Danh sách món có sẵn trong HTML máy chủ | – | ~1 phút |
@@ -170,8 +171,10 @@ flowchart LR
   task vẫn xanh; thử lại ở lượt sau (tối đa 2 lần/ngày). Task chỉ đỏ khi **toàn bộ** danh mục của một web hỏng.
 - **dbt chỉ chạy khi có dữ liệu mới:** các lượt kiểm tra mỗi giờ không cào gì thì `has_new_data` trả "không" và
   các task dbt hiện màu hồng (skipped). Một website hỏng toàn bộ **không** chặn dbt chạy trên dữ liệu các web còn lại.
-- **Thời gian** một lượt đủ 8 web: ~1–1,5 giờ, phần lớn do **GO!** (~70 phút, mỗi lần bấm "Xem thêm" chỉ thêm
-  ~14 sản phẩm); 7 web còn lại xong trong ~40 phút nhờ chạy song song. Lượt chạy lúc 05:05 nên không ảnh hưởng người dùng.
+- **Thời gian** một lượt đủ 8 web: ~1,5 giờ, phần lớn do **GO!** (~60–90 phút: mỗi lần bấm "Xem thêm" chỉ thêm
+  ~10–14 sản phẩm và máy chủ GO! trả các trang sau chậm dần; API danh sách của GO! yêu cầu **chữ ký bảo mật** nên
+  crawler không gọi thẳng – vẫn bấm như người dùng, chỉ bỏ tải ảnh). 7 web còn lại xong trong ~50 phút nhờ chạy song
+  song. Mỗi task cào tối đa **150 phút** (quá → Airflow dừng và thử lại). Lượt chạy lúc 05:05 nên không ảnh hưởng người dùng.
 - **Sửa code trong `plugins/`** phải restart scheduler (`docker compose restart airflow-scheduler`): tiến trình chạy
   task được tạo từ scheduler nên dùng bản module đã nạp sẵn.
 
@@ -406,6 +409,15 @@ Một task có thể có nhiều lần thử (*attempt*) – xem log của lần
 Chạy tay: nút ▶ → *Trigger DAG w/ config*: để trống = tất cả; ô `sites` / `categories` mỗi dòng một giá trị;
 bật `force` để thu thập lại dù hôm nay đã có.
 
+**Quay demo (xem trình duyệt tự cào):** Trigger w/ config, bật `show_browser` (nên chọn 1 website ở `sites`, kèm
+`force`) → mở <http://localhost:7900>, mật khẩu `secret` (mặc định của image Selenium, chỉ mở trên máy này) → thấy Chrome
+tự mở trang, cuộn, bấm "Xem thêm". Bình thường Chrome chạy ẩn (headless) nên cửa sổ VNC trống. Trang
+<http://localhost:4444/ui> (Selenium Grid) cho biết đang có bao nhiêu trình duyệt chạy (tối đa 3).
+
+> Sau khi sửa code trong `plugins/` **phải** `docker compose restart airflow-scheduler` trước lượt chạy kế tiếp –
+> nếu không, DAG (đọc lại ngay) và code crawler (scheduler còn giữ bản cũ) lệch nhau và mọi task cào đều lỗi
+> (đã xảy ra sáng 06/12).
+
 > DAG đang **tắt** thì các task còn lại của lượt đang chạy dở cũng **dừng** – bật lại để chạy tiếp.
 
 ### 7.3. Xem dữ liệu (DBeaver)
@@ -552,8 +564,9 @@ elt-data-engineering-datn/
 - **Không có số lượng đã bán** ở các web; Lotte có lượt xem và đánh giá (mức độ quan tâm).
 - **Giá theo khu vực:** Lotte áp giá kho `vi-nsg`, GO! áp giá siêu thị GO! An Lạc; Bách Hóa Xanh, Co.op Online,
   Kingfoodmart là giá mặc định của web (chưa chọn địa chỉ giao).
-- **GO! chậm** (~70 phút/lượt, mỗi lần bấm "Xem thêm" chỉ thêm ~14 sản phẩm; danh mục Đồ uống chạm giới hạn 120 lần
-  bấm nên có thể thiếu) – dự kiến cào theo danh mục con nhỏ hơn.
+- **GO! chậm** (~60–90 phút/lượt): web không có danh mục con, mỗi lần bấm "Xem thêm" chỉ thêm ~10–14 sản phẩm và
+  máy chủ trả trang sau chậm dần; API danh sách cần chữ ký bảo mật nên không gọi trực tiếp. Số sản phẩm mỗi ngày có
+  thể dao động nếu máy chủ GO! chậm bất thường.
 - **Kingfoodmart độ phủ ~71%**: trang ngừng tải tiếp trước khi đủ số sản phẩm web công bố.
 - **Tách quy cách chưa trọn:** ~1,2% sản phẩm không có khối lượng trong tên / quy cách, hoặc ghi kiểu hiếm (`Lot 100 Gói 150G`).
 - **Chưa ghép được cùng một sản phẩm giữa các siêu thị:** mỗi web một kiểu mã, tên ghi khác nhau → hiện so theo nhóm, dùng đơn giá trung vị.
