@@ -9,12 +9,17 @@
 #                         (xem trình duyệt: http://localhost:7900, mật khẩu mặc định: secret)
 #    dashboard          : Streamlit đọc file DuckDB tầng marts -> http://localhost:8501
 #    dbt (profile tools): chạy lệnh dbt ad-hoc, vd: docker compose run --rm dbt debug
+#  Chạy mọi lệnh `docker compose ...` trong thư mục docker/ (file .env nằm cạnh file này).
+#  Đường dẫn ../ = thư mục gốc project.
 # =============================================================================
+
+# giữ tên project cũ -> dùng lại đúng volume / container đang có (không thì tên mặc định là "docker")
+name: elt-data-engineering-datn
 
 x-airflow-common: &airflow-common
   build:
-    context: .                               # gốc project; file build nằm trong docker/airflow/
-    dockerfile: docker/airflow/Dockerfile
+    context: ..
+    dockerfile: docker/dockerfiles/Dockerfile.airflow
     args:
       AIRFLOW_VERSION: 2.10.5
       PYTHON_VERSION: "3.12"
@@ -51,13 +56,13 @@ x-airflow-common: &airflow-common
     RAW_DIR: /opt/airflow/data/raw
     TZ: Asia/Ho_Chi_Minh
   volumes:
-    - ./dags:/opt/airflow/dags
-    - ./plugins:/opt/airflow/plugins
-    - ./logs:/opt/airflow/logs
-    - ./dbt:/opt/airflow/dbt
-    - ./data:/opt/airflow/data
-    - ./datawarehouse:/opt/airflow/datawarehouse   # file DuckDB (bản sao tầng marts) cho dashboard
-    - ./keys:/opt/airflow/keys:ro
+    - ../dags:/opt/airflow/dags
+    - ../plugins:/opt/airflow/plugins
+    - ../logs:/opt/airflow/logs
+    - ../dbt:/opt/airflow/dbt
+    - ../data:/opt/airflow/data
+    - ../datawarehouse:/opt/airflow/datawarehouse   # file DuckDB (bản sao tầng marts) cho dashboard
+    - ../keys:/opt/airflow/keys:ro
   user: "${AIRFLOW_UID:-50000}:0"
   networks:
     - elt_network
@@ -79,7 +84,7 @@ services:
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - postgres-db-volume:/var/lib/postgresql/data
-      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
       # 5433 trên host để tránh đụng Postgres cài sẵn trên máy (nếu có)
       - "${POSTGRES_HOST_PORT:-5433}:5432"
@@ -180,16 +185,16 @@ services:
   # Không cần mạng nội bộ / database: mount thư mục duckdb ở chế độ chỉ đọc.
   dashboard:
     build:
-      context: .                             # gốc project; file build nằm trong docker/dashboard/
-      dockerfile: docker/dashboard/Dockerfile
+      context: ..
+      dockerfile: docker/dockerfiles/Dockerfile.dashboard
     image: elt-datn-dashboard:latest
     container_name: elt-dashboard
     environment:
       DUCKDB_MARTS_PATH: /datawarehouse/duckdb/fnb_marts.duckdb
       TZ: Asia/Ho_Chi_Minh
     volumes:
-      - ./dashboard:/app                  # sửa code -> tự tải lại, không cần build lại
-      - ./datawarehouse/duckdb:/datawarehouse/duckdb:ro
+      - ../dashboard:/app                  # sửa code -> tự tải lại, không cần build lại
+      - ../datawarehouse/duckdb:/datawarehouse/duckdb:ro
     ports:
       - "127.0.0.1:8501:8501"             # http://localhost:8501 (chỉ mở trên máy này)
     restart: unless-stopped

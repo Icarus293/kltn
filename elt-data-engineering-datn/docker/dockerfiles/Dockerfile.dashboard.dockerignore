@@ -1,0 +1,4 @@
+# Build context = thư mục gốc project; image dashboard chỉ cần thư mục dashboard/
+*
+!dashboard/
+**/__pycache__
