@@ -8,3 +8,6 @@
 # File khoa tam cua Word/LibreOffice
 ~$*
 .~lock.*#
+
+# Ghi chú riêng cho Claude Code (giữ trên máy, không đưa lên GitHub)
+CLAUDE.md
