@@ -11,3 +11,6 @@
 
 # Ghi chú riêng cho Claude Code (giữ trên máy, không đưa lên GitHub)
 CLAUDE.md
+
+# README chi tiết chỉ để xem trên máy (README trên GitHub là README.md ở gốc repo)
+elt-data-engineering-datn/README.md
