@@ -19,6 +19,9 @@ from fnb.base import ACTION_PAUSE, Browser, ParseResult, ProductRecord, discount
 SITE = "sieuthigo"
 ORIGIN = "https://sieuthi-go.vn"
 STORE = "GO! An Lạc"
+# Danh mục lớn (500–900 sản phẩm) phải bấm "Xem thêm" 60–120 lần (~14 sản phẩm/lần, API có chữ ký bảo mật nên
+# không gọi trực tiếp); trang càng dài càng nặng vì mỗi thẻ một ảnh -> không tải ảnh (giá không nằm trong ảnh).
+BLOCK_IMAGES = True
 CARD_CSS = ".stick_camp_prod_item"
 MORE_XPATH = "//button[contains(normalize-space(.),'Xem thêm sản phẩm')]"
 CONFIRM_STORE_JS = r"""
@@ -48,19 +51,23 @@ def crawl(browser: Browser, slug: str) -> tuple[str, dict]:
     return browser.html, {"items_seen": seen, "actions": clicks, "store": STORE}
 
 
-def _load_all(browser: Browser, max_clicks: int = 120) -> tuple[int, int]:
-    """Bấm "Xem thêm sản phẩm" đến hết. Mỗi lần bấm chỉ gọi API lấy thêm ~14 sản phẩm (không tải lại trang)
-    -> nghỉ MORE_PAUSE giây sau mỗi lần bấm, một lần nghỉ cho mỗi lượt (đo 05/12: danh mục 550 sản phẩm
-    mất ~9 phút với kiểu cuộn + bấm + 2 lần nghỉ 2,5 giây)."""
+def _load_all(browser: Browser, max_clicks: int = 150) -> tuple[int, int]:
+    """Bấm "Xem thêm sản phẩm" đến hết, nghỉ MORE_PAUSE giây sau mỗi lần bấm.
+
+    Nút có thể bị coi là "ẩn" (sau lần bấm đầu, hoặc khi không tải ảnh) nhưng vẫn bấm được bằng JS -> có nút là
+    bấm; dừng khi hết nút hoặc 3 lần bấm liền không thêm sản phẩm.
+    Đo 05–06/12 (danh mục Sữa, ~860 sản phẩm): cuộn + bấm + nghỉ 2 lần 2,5 giây, có tải ảnh: 25 phút; cách này
+    + không tải ảnh: 11 phút. Chờ "đến khi số thẻ tăng" chậm hơn (18 phút) vì API của GO! trả trang sau chậm dần;
+    gọi thẳng API thì không được (API yêu cầu chữ ký bảo mật do trang tạo – không né cơ chế này)."""
     from selenium.webdriver.common.by import By
 
     last, clicks, stale = browser.count(CARD_CSS), 0, 0
     while clicks < max_clicks:
-        buttons = [b for b in browser.driver.find_elements(By.XPATH, MORE_XPATH) if b.is_displayed()]
+        buttons = browser.driver.find_elements(By.XPATH, MORE_XPATH)
         if not buttons:
             browser.driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
             time.sleep(MORE_PAUSE)
-            buttons = [b for b in browser.driver.find_elements(By.XPATH, MORE_XPATH) if b.is_displayed()]
+            buttons = browser.driver.find_elements(By.XPATH, MORE_XPATH)
             if not buttons:
                 break
         browser.driver.execute_script("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();",
@@ -69,7 +76,7 @@ def _load_all(browser: Browser, max_clicks: int = 120) -> tuple[int, int]:
         time.sleep(MORE_PAUSE)
         now = browser.count(CARD_CSS)
         stale = stale + 1 if now <= last else 0
-        last = now
+        last = max(last, now)
         if stale >= 3:
             break
     return last, clicks

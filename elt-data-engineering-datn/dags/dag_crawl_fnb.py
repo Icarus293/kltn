@@ -123,7 +123,7 @@ def crawl_fnb():
         site = target["site"]
         module = get_site(site)
         pages = []
-        with Browser(module.ORIGIN) as browser:
+        with Browser(module.ORIGIN, block_images=getattr(module, "BLOCK_IMAGES", False)) as browser:
             for cat in target["categories"]:
                 started = pendulum.now(VN_TZ)
                 t0 = time.monotonic()
