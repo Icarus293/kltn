@@ -502,10 +502,14 @@ docker logs elt-tunnel-airflow 2>&1 | findstr trycloudflare        # link Airflo
 docker compose stop tunnel tunnel-airflow                          # tắt link
 ```
 
-| Link | Đăng nhập | Quyền |
-|---|---|---|
-| Dashboard | không | chỉ xem |
-| Airflow | tài khoản riêng cho người ngoài, vai trò **User** | xem DAG, lịch sử, log; bật/tắt, chạy (Trigger), Clear task. **Không** vào Admin (Connections, Variables, tài khoản) |
+**Link đang dùng** (tạo ngày 06/12/2026 – chỉ mở được khi máy chạy project đang bật và tunnel chưa bị khởi động lại):
+
+| | Link | Đăng nhập | Quyền |
+|---|---|---|---|
+| Dashboard | https://remark-collaborative-roger-map.trycloudflare.com | không | chỉ xem |
+| Airflow | https://remaining-vote-watch-blonde.trycloudflare.com | tài khoản riêng cho người ngoài (gửi riêng, không ghi ở đây), vai trò **User** | xem DAG, lịch sử, log; bật/tắt, chạy (Trigger), Clear task. **Không** vào Admin (Connections, Variables, tài khoản) |
+
+Khi bật lại tunnel, lấy link mới bằng 2 lệnh `docker logs` ở trên rồi cập nhật bảng này.
 
 - Link **đổi mỗi lần bật lại** và chỉ sống khi máy đang bật. Dịch vụ miễn phí có giới hạn số lần xin link: gặp lỗi
   429 thì đợi vài phút rồi bật lại (container không tự khởi động lại để tránh xin dồn dập).
