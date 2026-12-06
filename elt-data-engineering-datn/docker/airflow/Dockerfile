@@ -1,5 +1,5 @@
 # =============================================================================
-#  Airflow image cho elt-data-engineering-datn
+#  Airflow image cho elt-data-engineering-datn (build context = thư mục gốc project, xem docker-compose.yml)
 #  - Python 3.12 (khớp với Python local 3.12.x)
 #  - Lib cho Airflow (Google Drive, API, DuckDB) cài vào env chính, có constraints
 #  - dbt cài trong virtualenv riêng (/opt/dbt_venv) để không xung đột dependency
@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # ---- dbt trong virtualenv riêng --------------------------------------------
 # constraints-dbt.txt khóa đúng phiên bản dbt + phụ thuộc (không tự nâng cấp khi build lại)
-COPY requirements-dbt.txt constraints-dbt.txt /tmp/
+COPY docker/airflow/requirements-dbt.txt docker/airflow/constraints-dbt.txt /tmp/
 RUN python -m venv /opt/dbt_venv \
   && /opt/dbt_venv/bin/pip install --no-cache-dir --upgrade pip \
   && /opt/dbt_venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt -c /tmp/constraints-dbt.txt \
@@ -39,7 +39,7 @@ USER airflow
 # constraints.txt chốt từ môi trường đang chạy ổn (dựa trên constraints chính thức của Airflow 2.10.5 /
 # Python 3.12, cộng các gói riêng như selenium, gspread) -> build lại luôn ra đúng các bản này,
 # không phụ thuộc file tải từ internet lúc build.
-COPY requirements.txt constraints.txt /opt/airflow/
+COPY docker/airflow/requirements.txt docker/airflow/constraints.txt /opt/airflow/
 RUN pip install --no-cache-dir \
       "apache-airflow==${AIRFLOW_VERSION}" \
       -r /opt/airflow/requirements.txt \

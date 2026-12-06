@@ -19,9 +19,9 @@ dbt/.user.yml
 
 # Data (DuckDB replica, file tải về...)
 data/*
-!data/duckdb/
-data/duckdb/*
-!data/duckdb/.gitkeep
+# file DuckDB (bản sao tầng marts) – không commit, chỉ giữ thư mục
+datawarehouse/duckdb/*
+!datawarehouse/duckdb/.gitkeep
 *.duckdb
 *.duckdb.wal
 

@@ -42,7 +42,7 @@ WAREHOUSE_CONN = "postgres_warehouse"
 # dbt cài package (dbt_utils) vào /tmp -> mất khi container khởi động lại: chỉ cài khi chưa có
 DBT = "cd $DBT_PROJECT_DIR && ([ -d /tmp/dbt_packages/dbt_utils ] || dbt deps) && dbt"
 # File DuckDB cho dashboard (tách khỏi replica.duckdb của DAG smoke test)
-DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "/opt/airflow/data/duckdb/x")),
+DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "/opt/airflow/datawarehouse/duckdb/x")),
                                  "fnb_marts.duckdb")
 
 

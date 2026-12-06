@@ -20,7 +20,7 @@ from airflow.operators.bash import BashOperator
 VN_TZ = "Asia/Ho_Chi_Minh"
 WAREHOUSE_CONN = "postgres_warehouse"
 DBT = "cd $DBT_PROJECT_DIR && ([ -d /tmp/dbt_packages/dbt_utils ] || dbt deps) && dbt"
-DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "/opt/airflow/data/duckdb/x")),
+DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "/opt/airflow/datawarehouse/duckdb/x")),
                                  "fnb_marts.duckdb")
 # tham số -> cờ dòng lệnh dbt (Jinja của Airflow)
 SELECT = "{{ ('-s ' ~ params.select) if params.select else '' }}"

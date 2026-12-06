@@ -9,3 +9,7 @@ dbt/dbt_packages
 **/__pycache__
 .venv
 venv
+datawarehouse
+crawl-airflow-selenium
+.claude
+*.duckdb

@@ -93,6 +93,7 @@ flowchart LR
 | `elt-airflow-scheduler` | Lập lịch, chạy task (LocalExecutor), chứa cả dbt | – |
 | `elt-selenium` | Chrome điều khiển từ xa (Selenium Grid 4.54), **tối đa 3 phiên** cùng lúc | 4444, xem trình duyệt: 7900 |
 | `elt-dashboard` | Dashboard Streamlit, chỉ **đọc** file DuckDB tầng marts | 8501 |
+| `elt-tunnel`, `elt-tunnel-airflow` | (bật khi cần) Cloudflare Quick Tunnel – link công khai cho dashboard / Airflow (mục 7.5) | – |
 
 **Khóa phiên bản thư viện** (không tự nâng cấp khi build lại, tránh lỗi bất ngờ): mỗi môi trường có một cặp
 `requirements` (**cần** gói gì) + `constraints` (gói đó và mọi gói phụ thuộc **đúng bản nào**), chốt từ môi trường
@@ -100,9 +101,9 @@ flowchart LR
 
 | Môi trường | Cần gói gì | Khóa phiên bản | Số gói |
 |---|---|---|---|
-| Airflow (scheduler, webserver) | `requirements.txt` | `constraints.txt` (dựa trên constraints chính thức Airflow 2.10.5 / Python 3.12) | 384 |
-| dbt (virtualenv `/opt/dbt_venv`) | `requirements-dbt.txt` | `constraints-dbt.txt` | 56 |
-| Dashboard | `dashboard/requirements.txt` | `dashboard/constraints.txt` | 36 |
+| Airflow (scheduler, webserver) | `docker/airflow/requirements.txt` | `docker/airflow/constraints.txt` (dựa trên constraints chính thức Airflow 2.10.5 / Python 3.12) | 384 |
+| dbt (virtualenv `/opt/dbt_venv`) | `docker/airflow/requirements-dbt.txt` | `docker/airflow/constraints-dbt.txt` | 56 |
+| Dashboard | `docker/dashboard/requirements.txt` | `docker/dashboard/constraints.txt` | 36 |
 
 Nâng cấp một thư viện: sửa bản trong file `constraints` tương ứng → `docker compose build` → chạy thử → commit.
 
@@ -175,7 +176,7 @@ flowchart LR
 | `dbt_run` | Dựng staging → intermediate → marts (23 model, ~1–2 phút) |
 | `dbt_test` | 110 test + 1 kiểm tra cảnh báo; test lỗi → task đỏ, dừng luồng (không nạp dữ liệu lỗi sang DuckDB) |
 | `dbt_docs_generate` | Sinh tài liệu và sơ đồ **lineage** (`dbt/target/`) |
-| `load_duckdb` | Chép 9 bảng `marts.*` sang `data/duckdb/fnb_marts.duckdb` (giữ kiểu dữ liệu, **đối soát số dòng** từng bảng, ghi file tạm rồi mới thay file chính; bảng `_meta` ghi thời điểm chép) |
+| `load_duckdb` | Chép 9 bảng `marts.*` sang `datawarehouse/duckdb/fnb_marts.duckdb` (giữ kiểu dữ liệu, **đối soát số dòng** từng bảng, ghi file tạm rồi mới thay file chính; bảng `_meta` ghi thời điểm chép) |
 
 - **Lịch** `5 5-23 * * *`: chạy 05:05; các giờ sau chỉ kiểm tra, mỗi (web, danh mục) thu thập **1 lần/ngày**.
   Máy không bật 24/7 nên ngày nào bật máy là ngày đó có dữ liệu.
@@ -445,7 +446,7 @@ where snapshot_date = current_date order by finished_at desc;                   
 (tổng quan kho, raw, nhật ký thu thập, staging, intermediate, marts, kiểm tra chất lượng), đủ 8 website, "mới nhất"
 tính theo từng website; đặt con trỏ vào câu rồi Ctrl+Enter. Chỉ có SELECT, không sửa dữ liệu.
 
-**File DuckDB** (`data/duckdb/fnb_marts.duckdb`): DBeaver → New Connection → DuckDB → chọn file, bật **Read-only**.
+**File DuckDB** (`datawarehouse/duckdb/fnb_marts.duckdb`): DBeaver → New Connection → DuckDB → chọn file, bật **Read-only**.
 Nhớ **ngắt kết nối** sau khi xem: file đang mở thì `load_duckdb` không thay được (task tự thử lại 3 lần, cách 30 giây).
 
 DBeaver chỉ tải 200 dòng đầu – bấm `200+` ở thanh dưới để đếm tổng.
@@ -476,7 +477,32 @@ thẻ `st.metric(border=True, chart_data=...)`, theme mẫu **warm-editorial** (
   Kingfoodmart hồng sẫm, GO! xanh lá; Lotteria chàm, Domino's vàng đất, The Coffee House tím (đã kiểm tra phân biệt
   được với người mù màu, nền sáng và tối). Tăng giá đỏ / giảm giá xanh lá, luôn kèm nhãn.
 
-### 7.5. Chạy dbt
+### 7.5. Link công khai (Cloudflare Quick Tunnel)
+Cho người ngoài (giảng viên, hội đồng) xem dashboard và Airflow qua internet **mà không mở cổng mạng**: container
+`cloudflared` nối RA Cloudflare và nhận link `https://<ngẫu-nhiên>.trycloudflare.com`. Không cần tài khoản Cloudflare.
+Chỉ chạy khi bật rõ ràng (profile `public`), không tự chạy cùng `docker compose up -d`.
+
+```powershell
+docker compose --profile public up -d tunnel tunnel-airflow        # bật 2 link (dashboard, Airflow)
+docker logs elt-tunnel 2>&1 | findstr trycloudflare                # link dashboard
+docker logs elt-tunnel-airflow 2>&1 | findstr trycloudflare        # link Airflow
+docker compose stop tunnel tunnel-airflow                          # tắt link
+```
+
+| Link | Đăng nhập | Quyền |
+|---|---|---|
+| Dashboard | không | chỉ xem |
+| Airflow | tài khoản riêng cho người ngoài, vai trò **User** | xem DAG, lịch sử, log; bật/tắt, chạy (Trigger), Clear task. **Không** vào Admin (Connections, Variables, tài khoản) |
+
+- Link **đổi mỗi lần bật lại** và chỉ sống khi máy đang bật. Dịch vụ miễn phí có giới hạn số lần xin link: gặp lỗi
+  429 thì đợi vài phút rồi bật lại (container không tự khởi động lại để tránh xin dồn dập).
+- Webserver bật `AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX` để đăng nhập / chuyển trang đúng qua HTTPS của Cloudflare.
+- Không đưa tài khoản admin ra ngoài. Tạo / đổi mật khẩu tài khoản người ngoài:
+  `docker exec elt-airflow-scheduler airflow users create --username <tên> --password <mật khẩu> --role User --firstname Khach --lastname Ngoai --email <email>`
+  (đổi mật khẩu: giao diện Airflow bằng tài khoản admin → Security → List Users).
+- Link cố định (tên miền riêng) + lớp đăng nhập Cloudflare Access: cần tài khoản Cloudflare và một tên miền – chưa làm.
+
+### 7.6. Chạy dbt
 ```powershell
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt deps && dbt seed && dbt run && dbt test"
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt source freshness"
@@ -503,7 +529,7 @@ Chạy lại mà **không cào lại**:
 **Sơ đồ lineage:** mỗi lượt DAG tự sinh file `dbt/target/static_index.html` (`dbt docs generate --static`) – mở bằng
 trình duyệt → nút **View Lineage Graph** (góc dưới phải).
 
-### 7.6. Thêm danh mục / website
+### 7.7. Thêm danh mục / website
 - **Danh mục:** thêm một dòng `{code, slug, group}` vào `plugins/fnb/categories.yaml`.
 - **Website:** thêm module trong `plugins/fnb/` (có `SITE`, `ORIGIN`, `page_url`, `crawl`, `parse`), đăng ký trong `registry.py`.
 - **Model dbt:** thêm `stg_<web>__products.sql` (hoặc `__menu` cho chuỗi F&B), nối vào `int_products_unioned`
@@ -516,11 +542,28 @@ trình duyệt → nút **View Lineage Graph** (góc dưới phải).
 
 ```
 elt-data-engineering-datn/
-├── dags/
+├── docker-compose.yml             định nghĩa 7 service (lệnh `docker compose ...` chạy ở thư mục này)
+├── .env.example                   mẫu biến môi trường → copy thành .env (không commit, chứa mật khẩu)
+├── README.md
+│
+├── docker/                        mọi thứ để BUILD / cấu hình container
+│   ├── airflow/
+│   │   ├── Dockerfile             image Airflow 2.10.5 + dbt (virtualenv riêng)
+│   │   ├── requirements.txt       cần gói gì (Airflow)      ┐ cặp requirements + constraints:
+│   │   ├── constraints.txt        khóa đúng phiên bản       ┘ build lại luôn ra đúng bản
+│   │   ├── requirements-dbt.txt   cần gói gì (dbt)
+│   │   └── constraints-dbt.txt    khóa đúng phiên bản (dbt)
+│   ├── dashboard/
+│   │   ├── Dockerfile             image Streamlit
+│   │   ├── requirements.txt
+│   │   └── constraints.txt
+│   └── postgres/init/             script tạo database `warehouse` lần đầu khởi động PostgreSQL
+│
+├── dags/                          DAG Airflow
 │   ├── dag_crawl_fnb.py           DAG chính: crawl → parse/load → dbt seed/run/test/docs → DuckDB
 │   ├── dag_transform_only.py      chỉ dbt + DuckDB (không cào) – chạy tay
 │   └── dag_smoke_test.py          kiểm tra môi trường – chạy tay
-├── plugins/fnb/                   mã thu thập
+├── plugins/fnb/                   crawler (Selenium) – Airflow tự nạp code trong plugins/
 │   ├── base.py                    khuôn dữ liệu, robots.txt, điều khiển Selenium
 │   ├── bachhoaxanh.py, lottemart.py, cooponline.py, kingfoodmart.py, sieuthigo.py
 │   ├── lotteria.py, dominos.py, thecoffeehouse.py   mỗi web: crawl() + parse()
@@ -529,20 +572,20 @@ elt-data-engineering-datn/
 │   ├── warehouse.py               tạo bảng raw, nạp dữ liệu, ghi nhật ký
 │   ├── replica.py                 chép tầng marts sang DuckDB
 │   └── registry.py                tên web → module
-├── dbt/
-│   ├── models/staging/            ✅ 9 model + _sources.yml + _staging.yml (test)
-│   ├── models/intermediate/       ✅ 4 model + _intermediate.yml
-│   ├── models/marts/              ✅ 9 bảng + _marts.yml
+├── dbt/                           biến đổi 4 tầng
+│   ├── models/staging/            9 model + _sources.yml + _staging.yml (test)
+│   ├── models/intermediate/       4 model + _intermediate.yml
+│   ├── models/marts/              9 bảng + _marts.yml
 │   ├── tests/                     test kiểm tra chéo đơn giá với web
-│   ├── seeds/                     ✅ seed_category_groups.csv, seed_sites.csv
-│   └── dbt_project.yml            cấu hình 4 tầng
-├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày, duckdb/fnb_marts.duckdb
+│   ├── seeds/                     seed_category_groups.csv, seed_sites.csv
+│   └── dbt_project.yml, profiles.yml
+├── dashboard/                     code Streamlit: streamlit_app.py, app_pages/ (6 trang), ui.py, data.py, .streamlit/
 ├── sql/kham_pha_du_lieu.sql       36 query khám phá dữ liệu theo tầng (mở bằng DBeaver)
-├── dashboard/                     Streamlit: streamlit_app.py, app_pages/ (6 trang), ui.py, data.py, Dockerfile
-├── docker-compose.yml, Dockerfile
-├── requirements.txt, requirements-dbt.txt     cần gói gì
-├── constraints.txt, constraints-dbt.txt       khóa đúng phiên bản (dashboard/ có cặp riêng)
-└── .env (không commit)            mật khẩu – tạo từ .env.example
+│
+├── data/                          (không commit) raw/fnb/ HTML gốc theo ngày
+├── datawarehouse/duckdb/          (không commit) fnb_marts.duckdb – bản sao tầng marts cho dashboard
+├── logs/                          (không commit) log Airflow
+└── keys/                          (không commit) khóa dịch vụ (nếu dùng)
 ```
 
 ---

@@ -1,12 +1,14 @@
 # Dashboard Streamlit: chỉ ĐỌC file DuckDB do task load_duckdb (DAG crawl_fnb) ghi ra.
+# Build context = thư mục gốc project (xem docker-compose.yml); code dashboard ở dashboard/.
 FROM python:3.12-slim
 
 WORKDIR /app
-COPY requirements.txt constraints.txt ./
+COPY docker/dashboard/requirements.txt docker/dashboard/constraints.txt ./
 # constraints.txt khóa đúng phiên bản mọi gói (không tự nâng cấp khi build lại)
 RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
-COPY . .
+# code dashboard (khi chạy bằng docker compose, thư mục dashboard/ còn được mount đè lên /app để sửa là thấy ngay)
+COPY dashboard/ ./
 EXPOSE 8501
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"

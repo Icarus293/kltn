@@ -12,7 +12,7 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
-DB_PATH = os.environ.get("DUCKDB_MARTS_PATH", "/data/duckdb/fnb_marts.duckdb")
+DB_PATH = os.environ.get("DUCKDB_MARTS_PATH", "/datawarehouse/duckdb/fnb_marts.duckdb")
 
 
 def file_version() -> float | None:

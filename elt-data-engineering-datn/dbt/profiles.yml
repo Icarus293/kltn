@@ -15,5 +15,5 @@ elt_datn:
     # Database replica dạng file (DuckDB)
     duckdb:
       type: duckdb
-      path: "{{ env_var('DUCKDB_PATH', '/opt/airflow/data/duckdb/replica.duckdb') }}"
+      path: "{{ env_var('DUCKDB_PATH', '/opt/airflow/datawarehouse/duckdb/replica.duckdb') }}"
       threads: 4
