@@ -156,7 +156,8 @@ def crawl_fnb():
 
         Danh mục không tải được / trang trống / không tách được sản phẩm -> ghi `skipped` kèm lý do rồi chạy
         tiếp, task vẫn thành công (lượt giờ sau thử lại, tối đa 2 lần bỏ qua mỗi ngày). Task chỉ lỗi khi
-        TẤT CẢ danh mục của website đều không lấy được – dấu hiệu website đổi cấu trúc hoặc chặn truy cập.
+        TẤT CẢ danh mục của lượt đều không lấy được VÀ trong ngày website chưa có dữ liệu nào – dấu hiệu
+        website đổi cấu trúc hoặc chặn truy cập (lượt thử lại vài danh mục còn thiếu mà lỗi thì không báo đỏ).
         """
         from airflow.providers.postgres.hooks.postgres import PostgresHook
         from fnb.registry import get_site
@@ -196,8 +197,19 @@ def crawl_fnb():
                 summaries.append(s)
                 print(s)
         if skipped and not summaries:
-            raise RuntimeError(f"{site}: không lấy được danh mục nào ({len(skipped)} bị bỏ qua) – "
-                               f"kiểm tra website có đổi cấu trúc / chặn truy cập không. Lý do đầu: {skipped[0]['reason']}")
+            # Lượt thử lại trong ngày chỉ cào các danh mục còn thiếu. Nếu hôm nay website đã có dữ liệu từ lượt
+            # trước thì vài danh mục lỗi không phải dấu hiệu website hỏng -> chỉ ghi skipped, task vẫn thành công.
+            day = pendulum.parse(crawled["pages"][0]["started_at"]).date()
+            already = PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_first(
+                "select count(*) from raw.fnb_product_snapshot where site = %s and snapshot_date = %s",
+                parameters=(site, day))[0]
+            if already:
+                print(f"[CẢNH BÁO] {site}: lượt này không lấy được danh mục nào ({len(skipped)} bị bỏ qua), "
+                      f"nhưng ngày {day} đã có {already} dòng từ lượt trước -> không báo lỗi.")
+            else:
+                raise RuntimeError(f"{site}: không lấy được danh mục nào ({len(skipped)} bị bỏ qua) – "
+                                   f"kiểm tra website có đổi cấu trúc / chặn truy cập không. "
+                                   f"Lý do đầu: {skipped[0]['reason']}")
         return {"site": site, "loaded": summaries, "skipped": skipped}
 
     @task(trigger_rule="all_done")
