@@ -34,6 +34,11 @@
 {% set piece_re     = "\\m(\\d+)\\s*(" ~ pieces ~ ")\\y" %}
 {% set outer_re     = "\\m(\\d+)\\s*(thùng|lốc|kiện)\\y" %}
 {% set egg_re       = "\\m(\\d+)\\s*(trứng|quả)\\y" %}
+{# số lượng ghi SAU chữ bao bì ở đầu tên (Siêu thị GO!): "Lô 4 sữa ... 180ml", "Lốc 4 sữa ...", "Thùng 24 nước ... chai
+   300ml", "Hộp 6 yến sào ... 70ml". \y sau số để không đọc "Hộp 500g" thành 500 hộp. #}
+{% set lead_re      = "^\\s*(lô|lốc|thùng|kiện|hộp|combo|bộ|set)\\s+(\\d{1,3})\\y" %}
+{# lồng nhau: "Thùng 12 lô 4 sữa ... 180ml" = 48 hộp #}
+{% set lead2_re     = "^\\s*(thùng|kiện)\\s+(\\d{1,3})\\s+(lô|lốc)\\s+(\\d{1,3})\\y" %}
 {% set find = "coalesce(regexp_match(pack_txt, '%s'), regexp_match(name_txt, '%s'))" %}
 
 with base as (
@@ -62,7 +67,9 @@ matched as (
         {{ find | format(container_re, container_re) }}       as m_container,
         {{ find | format(piece_re, piece_re) }}               as m_piece,
         {{ find | format(outer_re, outer_re) }}               as m_outer,
-        {{ find | format(egg_re, egg_re) }}                   as m_egg
+        {{ find | format(egg_re, egg_re) }}                   as m_egg,
+        regexp_match(name_txt, '{{ lead_re }}')               as m_lead,   -- [1] bao bì [2] số lượng
+        regexp_match(name_txt, '{{ lead2_re }}')              as m_lead2   -- [2] số thùng [4] số lô mỗi thùng
     from base
 ),
 
@@ -91,7 +98,20 @@ parsed as (
                        and not (regexp_instr(pack_txt, '{{ container_re }}') > regexp_instr(pack_txt, '{{ size_re }}')))
                    or (pack_txt !~ '{{ size_re }}'
                        and not (regexp_instr(name_txt, '{{ container_re }}') > regexp_instr(name_txt, '{{ size_re }}')))
-                 then m_container[1] end
+                 then m_container[1] end,
+            -- "Lô 4 sữa ... 180ml": chỉ dùng khi không tìm được số lượng theo các cách trên (tránh nhân 2 lần
+            -- "Thùng 24 lon 330ml") và không có số thùng/lốc ghi kiểu "2 thùng".
+            -- Lô/lốc/thùng/kiện luôn là nhiều gói giống nhau. Hộp/combo/bộ chỉ nhân với hàng tính theo ml/lít
+            -- ("Hộp 6 nước yến hũ 70ml"); hàng tính theo g thì khối lượng thường là tổng của cả hộp
+            -- ("Hộp 4 trái kiwi 500g", "Hộp 12 cái bánh 300g") -> không nhân.
+            case when m_outer is not null then null
+                 when m_lead2[2]::int between 1 and 100 and m_lead2[4]::int between 2 and 100
+                   then (m_lead2[2]::int * m_lead2[4]::int)::text
+                 when m_lead[2]::int between 2 and 100
+                  and name_txt !~ '^\s*\S+\s+\d+\s+(trái|quả)\y'          -- "Thùng 3 trái dứa 3.5kg": 3.5kg là tổng
+                  and (m_lead[1] in ('lô', 'lốc', 'thùng', 'kiện')
+                       or coalesce(m_sxc[2], m_cxs[4], m_nxs[3], m_sxn[2], m_size[2]) in ('ml', 'lít', 'lit', 'l'))
+                   then m_lead[2] end
         )::int                                                          as multiplier,
         m_egg[1]::int                                                   as egg_count,
         m_piece[1]::int                                                 as inner_pieces

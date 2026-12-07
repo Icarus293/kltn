@@ -71,7 +71,9 @@ if show_index:
 
 left, right = st.columns([3, 2], gap="medium") if show_index else (st.container(), None)
 with left.container(border=True, height="stretch"):
-    ui.card_title(label + " theo nhóm hàng", "Rê chuột để xem giá trị", ":material/bar_chart:")
+    unit_note = {"median_price_per_kg": " · chỉ tính nhóm hàng mà đa số sản phẩm bán theo kg",
+                 "median_price_per_litre": " · chỉ tính nhóm hàng mà đa số sản phẩm bán theo lít"}.get(col, "")
+    ui.card_title(label + " theo nhóm hàng", "Rê chuột để xem giá trị" + unit_note, ":material/bar_chart:")
     st.echarts_chart(ui.hbar_sites(wide, "category_name", cols, formatter=fmt,
                                    axis_formatter="compact" if kind == "money" else None),
                      height=60 + (14 * len(cols) + 14) * len(wide), alt=f"{label} theo nhóm hàng của từng siêu thị")
@@ -81,19 +83,26 @@ if show_index:
         ui.card_title("Ai rẻ hơn?", "Chỉ số giá: 100 = mức giữa các siêu thị trong nhóm · dưới 100 = rẻ hơn",
                       ":material/swap_horiz:")
         long = index.reset_index().melt(id_vars="category_name", var_name="site_name", value_name="idx").dropna()
-        long["label"] = long["idx"].round(0).astype(int).astype(str)
+        cats = wide["category_name"].tolist()
+        # Ô màu đậm (xa mức 100) dùng chữ trắng, ô nhạt dùng chữ tối để luôn đọc được
+        cells = [{"name": f"{r.category_name} · {r.site_name}",
+                  "value": [cols.index(r.site_name), cats.index(r.category_name), round(r.idx)],
+                  "label": {"color": "#fff" if abs(r.idx - 100) >= 30 else "#2b2b2b"}}
+                 for r in long.itertuples()]
+        # Tên dài xuống 2 dòng để không đè lên cột bên cạnh
+        short = {"Bách Hóa Xanh": "Bách Hóa\nXanh", "Co.op Online": "Co.op\nOnline", "Lotte Mart": "Lotte\nMart",
+                 "Kingfoodmart": "Kingfood-\nmart", "Siêu thị GO!": "Siêu thị\nGO!"}
         st.echarts_chart({
-            "dataset": {"source": long[["category_name", "site_name", "idx", "label"]]},
-            "tooltip": {"formatter": "{@category_name} · {@site_name}<br/>Chỉ số giá: {@label}"},
+            "tooltip": {"formatter": "{b}<br/>Chỉ số giá: {@[2]}"},
             "grid": {"left": 8, "right": 8, "top": 8, "bottom": 56, "containLabel": True},
-            "xAxis": {"type": "category", "data": cols, "position": "top",
-                      "axisLabel": {"interval": 0, "width": 64, "overflow": "break", "fontSize": 11}},
-            "yAxis": {"type": "category", "data": wide["category_name"].tolist(), "inverse": True},
+            "xAxis": {"type": "category", "data": [short.get(s, s) for s in cols], "position": "top",
+                      "axisLabel": {"interval": 0, "fontSize": 11, "lineHeight": 14}},
+            "yAxis": {"type": "category", "data": cats, "inverse": True},
             "visualMap": {"min": 50, "max": 150, "calculable": True, "orient": "horizontal", "left": "center",
                           "bottom": 0, "itemHeight": 200, "dimension": 2, "text": ["đắt hơn", "rẻ hơn"],
                           "inRange": {"color": ui.diverging_colors()}},
-            "series": [{"type": "heatmap", "encode": {"x": "site_name", "y": "category_name"},
-                        "label": {"show": True, "formatter": "{@label}"},
+            "series": [{"type": "heatmap", "data": cells,
+                        "label": {"show": True, "formatter": "{@[2]}", "fontWeight": 600},
                         "itemStyle": {"borderWidth": 2, "borderColor": "transparent", "borderRadius": 6}}],
         }, height=60 + (14 * len(cols) + 14) * len(wide), alt="Chỉ số giá từng siêu thị theo nhóm hàng")
 
