@@ -342,6 +342,7 @@ kltn/
 │   ├── dashboard/                     ứng dụng Streamlit (6 trang)
 │   ├── sql/                           truy vấn khám phá dữ liệu
 │   └── crawl-airflow-selenium/        bản thử nghiệm Selenium + Airflow ban đầu
+├── bao_cao_latex/                     báo cáo đồ án viết bằng LaTeX (XeLaTeX + Biber), theo mẫu Khoa
 └── tai_lieu_DATN/                     tài liệu đồ án: đề cương, hình, biểu mẫu
 ```
 
