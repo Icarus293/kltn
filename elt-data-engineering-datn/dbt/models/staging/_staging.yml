@@ -16,7 +16,7 @@ models:
         description: "Ngày thu thập (giờ Việt Nam)."
         tests: [not_null]
       - name: product_key
-        description: "Khóa sản phẩm duy nhất toàn hệ thống: <site>:<product_id>."
+        description: "Khóa sản phẩm duy nhất toàn hệ thống: <site>:<product_id> (riêng Siêu thị GO!: <site>:<mã hàng>:<md5 tên> vì mã hàng GO! không duy nhất)."
         tests: [not_null]
       - name: category_group
         description: "Nhóm danh mục chuẩn (seed_category_groups)."

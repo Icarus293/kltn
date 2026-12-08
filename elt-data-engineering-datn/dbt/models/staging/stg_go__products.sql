@@ -12,7 +12,11 @@ renamed as (
         category                                        as category_code,
         category_group,
         product_id,
-        site || ':' || product_id                       as product_key,
+        -- Mã hàng GO! (item_code) KHÔNG duy nhất: cùng mã "02595" vừa là bia Hoegaarden, vừa là cá ngừ, vừa là
+        -- snack (353 mã bị dùng chung, phát hiện 08/12/2026 nhờ bản tin giá báo "giảm 96%" giả).
+        -- Khóa = mã hàng + 8 ký tự md5 của tên đã chuẩn hóa: sản phẩm khác tên được tách riêng.
+        site || ':' || product_id || ':' || left(md5(lower(regexp_replace(trim(product_name), '\s+', ' ', 'g'))), 8)
+                                                        as product_key,
         trim(product_name)                              as product_name,
         product_url,
         payload ->> 'item_code'                         as item_code,
