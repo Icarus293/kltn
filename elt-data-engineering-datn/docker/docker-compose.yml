@@ -199,6 +199,20 @@ services:
       - "127.0.0.1:8501:8501"             # http://localhost:8501 (chỉ mở trên máy này)
     restart: unless-stopped
 
+  # Bot Telegram tương tác (/status, /bantin, /gia ...): dùng lại image Airflow (có sẵn requests, psycopg2,
+  # mã nguồn plugins/fnb). Long polling – không mở cổng mạng. Chỉ trả lời chat id trong TELEGRAM_ALLOWED_CHAT_IDS
+  # (mặc định TELEGRAM_CHAT_ID). Sửa plugins/fnb/telegram_bot.py xong: docker compose restart telegram-bot
+  telegram-bot:
+    <<: *airflow-common
+    container_name: elt-telegram-bot
+    working_dir: /opt/airflow/plugins
+    entrypoint: ["python", "-m", "fnb.telegram_bot"]
+    command: []
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Link công khai cho dashboard qua Cloudflare Quick Tunnel (không cần tài khoản, không mở cổng mạng):
   # cloudflared nối RA Cloudflare và trả về link https://<ngẫu-nhiên>.trycloudflare.com -> elt-dashboard:8501.
   # Link ĐỔI mỗi lần container khởi động lại. Chỉ chạy khi bật rõ ràng (profile "public"):

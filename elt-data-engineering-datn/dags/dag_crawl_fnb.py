@@ -35,6 +35,7 @@ import pendulum
 from airflow.decorators import dag, task
 from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
+from fnb.alerts import task_failure_alert
 
 VN_TZ = "Asia/Ho_Chi_Minh"
 CATEGORIES_FILE = os.path.join(os.path.dirname(__file__), "..", "plugins", "fnb", "categories.yaml")
@@ -52,7 +53,8 @@ DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "
     schedule="5 5-23 * * *",  # 05:05 -> 23:05 mỗi giờ; danh mục đã có trong ngày sẽ bỏ qua
     catchup=False,
     max_active_runs=1,
-    default_args={"retries": 1, "retry_delay": timedelta(minutes=5)},
+    # tác vụ lỗi (sau khi hết lần thử lại) -> gửi Telegram (fnb/alerts.py; chưa cấu hình thì chỉ ghi log)
+    default_args={"retries": 1, "retry_delay": timedelta(minutes=5), "on_failure_callback": task_failure_alert},
     params={
         "categories": Param([], type=["null", "array"],
                             description="Để trống = tất cả danh mục. Mỗi dòng một mã, ví dụ: thit"),
@@ -227,7 +229,9 @@ def crawl_fnb():
         for s in skipped:
             print(f"[BỎ QUA] {s['site']}/{s['category']}: {s['reason']}")
 
-    @task.short_circuit(trigger_rule="all_done")
+    # ignore_downstream_trigger_rules=False: chỉ bỏ qua nhánh dbt theo luật thông thường, để send_digest
+    # (trigger_rule none_failed) vẫn chạy ở các lượt không có dữ liệu mới
+    @task.short_circuit(trigger_rule="all_done", ignore_downstream_trigger_rules=False)
     def has_new_data(run_id=None) -> bool:
         """Cổng vào bước Transform: chạy dbt khi lượt này nạp thành công ít nhất 1 (website, danh mục).
 
@@ -260,18 +264,45 @@ def crawl_fnb():
             print(f"marts.{t:24} {n:>8} dòng")
         print(f"Đã ghi {len(counts)} bảng vào {DUCKDB_MARTS_PATH}")
 
+    @task(trigger_rule="all_done")
+    def check_anomalies():
+        """Giám sát cấu trúc website theo số lượng: danh mục hôm nay < 50% trung vị 7 ngày, hoặc đã bỏ cuộc
+        (lỗi 2 lần) dù các ngày trước vẫn có dữ liệu -> Telegram. Mỗi danh mục báo tối đa 1 lần/ngày.
+        Chạy cả khi lượt này lỗi (all_done) – chính lúc đó cần cảnh báo nhất."""
+        from airflow.providers.postgres.hooks.postgres import PostgresHook
+        from fnb.alerts import alert_anomalies
+
+        with PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_conn() as conn:
+            n = alert_anomalies(conn, pendulum.now(VN_TZ).date())
+        print(n)
+
+    # none_failed: chạy cả ở các lượt mỗi giờ không có dữ liệu mới (load_duckdb bị bỏ qua) – để tới 9h vẫn gửi
+    # được bản tin dù không còn gì để thu thập; KHÔNG chạy khi dbt_test / load_duckdb lỗi (dữ liệu chưa tin được).
+    @task(trigger_rule="none_failed")
+    def send_digest():
+        """Bản tin giá trong ngày: 1 lần/ngày, khi mọi danh mục đã xong hoặc từ 9h sáng (ghi rõ chỗ còn thiếu)."""
+        from airflow.providers.postgres.hooks.postgres import PostgresHook
+        from fnb.alerts import send_digest as send
+
+        now = pendulum.now(VN_TZ)
+        with PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_conn() as conn:
+            send(conn, now.date(), now.hour)
+
     targets = list_targets()
     ensure_raw_tables() >> targets
     crawled = crawl_site.expand(target=targets)
     loaded = parse_load_site.expand(crawled=crawled)
     summarize(loaded)
+    loaded >> check_anomalies()
 
     # Bước 3–4 – Transform + kiểm thử (dbt): seed bảng tra cứu -> run 3 tầng -> test -> tài liệu lineage
     dbt_seed = BashOperator(task_id="dbt_seed", bash_command=f"{DBT} seed")
     dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run", execution_timeout=timedelta(minutes=30))
     dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test", execution_timeout=timedelta(minutes=30))
     dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate --static")
-    loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> [dbt_docs, load_duckdb()]
+    duck = load_duckdb()
+    loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> [dbt_docs, duck]
+    duck >> send_digest()
 
 
 crawl_fnb()
