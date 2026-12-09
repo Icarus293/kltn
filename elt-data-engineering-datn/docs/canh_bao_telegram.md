@@ -43,6 +43,21 @@ Có 4 loại tin, nhận biết qua biểu tượng đầu tin.
 
 ---
 
+## Tin cũ tự cập nhật / tự xóa
+
+Mỗi tin bot gửi được lưu mã (bảng `raw._telegram_message`) để về sau sửa hoặc xóa:
+
+| Tình huống | Bot tự làm |
+|---|---|
+| Tin 🔴 tác vụ lỗi, sau đó tác vụ đó **chạy lại thành công trong cùng lượt** (bấm *Clear* trên Airflow sau khi sửa, hoặc lần thử lại tự qua) | Sửa tin thành "✅ **Đã khắc phục** – chạy lại thành công lúc …" |
+| Tin 🟠 bất thường, sau đó danh mục được thu thập đủ lại | Sửa dòng của danh mục đó thành ✅; mọi danh mục đã khôi phục thì đổi tiêu đề thành "✅ Đã khôi phục" (không gửi thêm tin mới) |
+| Lượt chạy bị **xóa khỏi Airflow** (xóa tay trên giao diện, hoặc DAG `maintenance_cleanup` dọn lúc 23:50) | Xóa hẳn tin của lượt đó. Telegram chỉ cho bot xóa tin gửi trong **48 giờ**; tin cũ hơn được sửa thành "🗑 Lượt chạy … đã được dọn" |
+
+Xóa tay trên giao diện Airflow thì tin sẽ biến mất ở lượt kiểm tra giờ kế tiếp (tác vụ `check_anomalies` của
+`crawl_fnb` có bước đồng bộ). Lưu ý: "đã khắc phục" chỉ nhận ra khi chạy lại **trong cùng lượt**; nếu sửa xong bạn
+tạo một lượt mới thì tin lỗi cũ vẫn giữ nguyên cho tới khi lượt cũ bị dọn. Các tin gửi trước 09/12/2026 không có mã
+nên phải xóa tay.
+
 ## 🔴 Tác vụ lỗi
 
 Gửi khi một tác vụ của DAG `crawl_fnb` hoặc `transform_only` lỗi **sau khi đã hết lần tự thử lại**

@@ -12,3 +12,15 @@ seeds:
     columns:
       - name: site
         tests: [unique, not_null]
+
+  - name: seed_product_match_labels
+    description: >
+      Mẫu 140 cặp ứng viên ghép sản phẩm (20 cặp ngẫu nhiên mỗi khoảng độ tương đồng 0,3–1,0, lấy từ
+      mart_product_pairs ngày 08/12/2026), gán nhãn tay is_match = 1 khi cùng thương hiệu, cùng loại / hương vị,
+      cùng quy cách. Dùng để ước lượng độ chính xác theo ngưỡng và chọn var match_min_similarity (0,7).
+    columns:
+      - name: is_match
+        tests:
+          - accepted_values:
+              values: [0, 1]
+              quote: false

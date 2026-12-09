@@ -27,6 +27,7 @@ Quay demo: {"show_browser": true} -> Chrome hiện giao diện, xem trực tiế
 mặc định của image Selenium: secret); nên chọn 1 website ở ô sites để chỉ có 1 cửa sổ.
 """
 
+import json
 import os
 import time
 from datetime import timedelta
@@ -35,9 +36,11 @@ import pendulum
 from airflow.decorators import dag, task
 from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
-from fnb.alerts import task_failure_alert
+from fnb.alerts import task_failure_alert, task_success_resolve
 
 VN_TZ = "Asia/Ho_Chi_Minh"
+CRAWL_BUDGET = timedelta(minutes=150)  # mỗi website; execution_timeout 240 phút chừa chỗ cho danh mục đang dở
+NETWORK_RETRY_WAITS = (60, 120)        # mất mạng: chờ 1 phút, rồi 2 phút, thử lại ngay danh mục đó
 CATEGORIES_FILE = os.path.join(os.path.dirname(__file__), "..", "plugins", "fnb", "categories.yaml")
 WAREHOUSE_CONN = "postgres_warehouse"
 # dbt cài package (dbt_utils) vào /tmp -> mất khi container khởi động lại: chỉ cài khi chưa có
@@ -54,7 +57,9 @@ DUCKDB_MARTS_PATH = os.path.join(os.path.dirname(os.environ.get("DUCKDB_PATH", "
     catchup=False,
     max_active_runs=1,
     # tác vụ lỗi (sau khi hết lần thử lại) -> gửi Telegram (fnb/alerts.py; chưa cấu hình thì chỉ ghi log)
-    default_args={"retries": 1, "retry_delay": timedelta(minutes=5), "on_failure_callback": task_failure_alert},
+    # tác vụ chạy lại thành công -> sửa tin lỗi cũ thành "đã khắc phục"
+    default_args={"retries": 1, "retry_delay": timedelta(minutes=5), "on_failure_callback": task_failure_alert,
+                  "on_success_callback": task_success_resolve},
     params={
         "categories": Param([], type=["null", "array"],
                             description="Để trống = tất cả danh mục. Mỗi dòng một mã, ví dụ: thit"),
@@ -120,33 +125,67 @@ def crawl_fnb():
         return targets
 
     # 3 website cào song song (service selenium cho 3 phiên); mỗi website vẫn tuần tự từng trang, nghỉ PAGE_DELAY
-    @task(max_active_tis_per_dagrun=3, execution_timeout=timedelta(minutes=150))  # GO! ~60–90 phút
-    def crawl_site(target: dict, params=None) -> dict:
+    # GO! 05–06/12 mất ~55–70 phút, 07–08/12 đã ~135–140 phút (web trả trang sau chậm dần, danh mục Bánh kẹo có
+    # hôm ~1.500 sản phẩm / 67 phút). Hai lớp bảo vệ để không mất trắng cả lượt khi chạm thời hạn:
+    # - CRAWL_BUDGET: hết ngân sách thì không mở danh mục mới, trả về phần đã xong (phần còn lại lượt sau cào tiếp);
+    # - lần thử lại (retry) trong cùng lượt chạy dùng lại HTML đã lưu của lần trước, chỉ cào danh mục còn thiếu.
+    @task(max_active_tis_per_dagrun=3, execution_timeout=timedelta(minutes=240))
+    def crawl_site(target: dict, params=None, dag_run=None) -> dict:
         """Bước 1 – Extract: Selenium mở từng danh mục, tải đủ sản phẩm, lưu HTML gốc ra đĩa."""
-        from fnb.base import Browser
+        from fnb.base import Browser, NetworkUnavailable, RobotsUnavailable, is_network_error
         from fnb.registry import get_site
-        from fnb.storage import save_page
+        from fnb.storage import RAW_DIR, save_page
 
         site = target["site"]
         module = get_site(site)
-        pages = []
+        pages, todo = [], []
+        run_start = pendulum.instance(dag_run.start_date) if dag_run and dag_run.start_date else None
+        folder = RAW_DIR / f"snapshot_date={pendulum.now(VN_TZ).date().isoformat()}" / site
+        for cat in target["categories"]:
+            html_path, meta_path = folder / f"{cat['code']}.html.gz", folder / f"{cat['code']}.json"
+            meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else None
+            if run_start and meta and html_path.exists() and not meta.get("error") \
+                    and pendulum.parse(meta["started_at"]) >= run_start:
+                meta["file"] = str(html_path)
+                print(f"[DÙNG LẠI] {site}/{cat['code']}: HTML đã cào lúc {meta['started_at']} trong lượt này")
+                pages.append(meta)
+            else:
+                todo.append(cat)
         demo = bool((params or {}).get("show_browser"))
+        t_start = time.monotonic()
+        if not todo:
+            return {"site": site, "pages": pages}
         # chế độ demo: hiện trình duyệt và tải cả ảnh cho dễ nhìn
         with Browser(module.ORIGIN, block_images=getattr(module, "BLOCK_IMAGES", False) and not demo,
                      headless=not demo) as browser:
-            for cat in target["categories"]:
+            for i, cat in enumerate(todo):
+                if time.monotonic() - t_start > CRAWL_BUDGET.total_seconds():
+                    rest = [c["code"] for c in todo[i:]]
+                    print(f"[HOÃN] {site}: hết ngân sách {CRAWL_BUDGET}, để lượt sau cào tiếp {rest}")
+                    break
                 started = pendulum.now(VN_TZ)
                 t0 = time.monotonic()
                 entry = {"category": cat["code"], "slug": cat["slug"], "group": cat.get("group"),
                          "started_at": started.isoformat(), "url": module.page_url(cat["slug"])}
-                try:
-                    html, stats = module.crawl(browser, cat["slug"])
-                    entry.update(stats, seconds=round(time.monotonic() - t0, 1))
-                    entry["file"] = save_page(site, cat["code"], started.date(), html, entry)
-                    print(f"[OK] {site}/{cat['code']}: {stats} trong {entry['seconds']}s")
-                except Exception as exc:  # lỗi một danh mục không chặn danh mục khác
-                    entry.update(seconds=round(time.monotonic() - t0, 1), error=f"{type(exc).__name__}: {exc}"[:1000])
-                    print(f"[LỖI] {site}/{cat['code']}: {entry['error']}")
+                # mất mạng thoáng qua (vd. Wi-Fi rớt vài phút ban đêm): chờ rồi thử lại ngay danh mục này
+                for attempt, wait in enumerate((*NETWORK_RETRY_WAITS, None), start=1):
+                    try:
+                        html, stats = module.crawl(browser, cat["slug"])
+                        entry.update(stats, seconds=round(time.monotonic() - t0, 1))
+                        entry["file"] = save_page(site, cat["code"], started.date(), html, entry)
+                        print(f"[OK] {site}/{cat['code']}: {stats} trong {entry['seconds']}s")
+                        break
+                    except Exception as exc:  # lỗi một danh mục không chặn danh mục khác
+                        if is_network_error(exc) and wait is not None:
+                            print(f"[MẤT MẠNG] {site}/{cat['code']} lần {attempt}: chờ {wait}s rồi thử lại")
+                            time.sleep(wait)
+                            continue
+                        err = f"{type(exc).__name__}: {exc}"
+                        if is_network_error(exc) and not isinstance(exc, (NetworkUnavailable, RobotsUnavailable)):
+                            err = f"NetworkUnavailable: {err}"   # đánh dấu lỗi tạm thời -> lượt sau thu thập bù
+                        entry.update(seconds=round(time.monotonic() - t0, 1), error=err[:1000])
+                        print(f"[LỖI] {site}/{cat['code']}: {entry['error']}")
+                        break
                 pages.append(entry)
         return {"site": site, "pages": pages}
 
@@ -163,8 +202,9 @@ def crawl_fnb():
         """
         from airflow.providers.postgres.hooks.postgres import PostgresHook
         from fnb.registry import get_site
+        from fnb.base import PARTIAL_RATIO, is_partial
         from fnb.storage import load_page
-        from fnb.warehouse import load_snapshot, write_log
+        from fnb.warehouse import category_history, load_snapshot, write_log
 
         site = crawled["site"]
         module = get_site(site)
@@ -182,6 +222,18 @@ def crawl_fnb():
                     result = module.parse(load_page(page["file"]), category, page["slug"])
                     if not result.records:
                         raise ValueError("không tách được sản phẩm nào (website đổi cấu trúc?)")
+                    n = len(result.records)
+                    median, days, today_rows = category_history(conn, site, category, snapshot_date)
+                    partial = is_partial(n, median, days)
+                    note = (f"cào thiếu: {n} < {PARTIAL_RATIO:.0%} trung vị 7 ngày ({median:.0f}) – lượt sau cào lại"
+                            if partial else None)
+                    if partial and today_rows > n:
+                        # lần cào lại còn ít hơn bản đã nạp trước đó trong ngày -> giữ bản cũ
+                        note += f"; giữ bản trước ({today_rows} dòng)"
+                        write_log(conn, **log, status="success", result=result, rows_loaded=today_rows,
+                                  partial=True, error=note)
+                        print(f"[THIẾU] {site}/{category}: {note}")
+                        continue
                     loaded = load_snapshot(conn, result, snapshot_date, run_id, page["file"], page.get("group"))
                     if loaded != len(result.records):
                         raise ValueError(f"đối soát lệch: tách {len(result.records)} nhưng nạp {loaded}")
@@ -192,12 +244,13 @@ def crawl_fnb():
                     skipped.append({"site": site, "category": category, "reason": msg[:200]})
                     print(f"[BỎ QUA] {site}/{category}: {msg}")
                     continue
-                write_log(conn, **log, status="success", result=result, rows_loaded=loaded)
+                write_log(conn, **log, status="success", result=result, rows_loaded=loaded, partial=partial,
+                          error=note)
                 s = {"site": site, "category": category, "rows": loaded, "seen": page.get("items_seen"),
                      "offer_count": result.offer_count or page.get("offer_count"),
-                     "coverage_pct": result.coverage_pct, "seconds": page.get("seconds")}
+                     "coverage_pct": result.coverage_pct, "seconds": page.get("seconds"), "partial": partial}
                 summaries.append(s)
-                print(s)
+                print(f"[THIẾU] {site}/{category}: {note}" if partial else s)
         if skipped and not summaries:
             # Lượt thử lại trong ngày chỉ cào các danh mục còn thiếu. Nếu hôm nay website đã có dữ liệu từ lượt
             # trước thì vài danh mục lỗi không phải dấu hiệu website hỏng -> chỉ ghi skipped, task vẫn thành công.
@@ -208,6 +261,11 @@ def crawl_fnb():
             if already:
                 print(f"[CẢNH BÁO] {site}: lượt này không lấy được danh mục nào ({len(skipped)} bị bỏ qua), "
                       f"nhưng ngày {day} đã có {already} dòng từ lượt trước -> không báo lỗi.")
+            elif all(any(t in s["reason"] for t in ("RobotsUnavailable", "NetworkUnavailable")) for s in skipped):
+                # lỗi tạm thời (mất mạng / website lỗi 5xx): không phải dấu hiệu website đổi cấu trúc;
+                # các danh mục KHÔNG bị tính là "đã bỏ qua" nên lượt chạy giờ sau tự thu thập bù
+                raise RuntimeError(f"{site}: không kết nối được (mất mạng hoặc website lỗi tạm thời); "
+                                   f"{len(skipped)} danh mục sẽ được thử lại ở lượt chạy sau")
             else:
                 raise RuntimeError(f"{site}: không lấy được danh mục nào ({len(skipped)} bị bỏ qua) – "
                                    f"kiểm tra website có đổi cấu trúc / chặn truy cập không. "
@@ -223,7 +281,8 @@ def crawl_fnb():
         for s in rows:
             cov = f"{s['coverage_pct']}%" if s["coverage_pct"] is not None else "-"
             print(f"{s['site']:12} {s['category']:28} {s['rows']:>5} {str(s['seen']):>5} "
-                  f"{str(s['offer_count']):>6} {cov:>9} {str(s['seconds']):>6}")
+                  f"{str(s['offer_count']):>6} {cov:>9} {str(s['seconds']):>6}"
+                  f"{'  THIẾU – lượt sau cào lại' if s.get('partial') else ''}")
         print(f"Tổng: {sum(s['rows'] for s in rows)} sản phẩm, {len(rows)} (website, danh mục) thành công, "
               f"{len(skipped)} bị bỏ qua")
         for s in skipped:
@@ -268,13 +327,14 @@ def crawl_fnb():
     def check_anomalies():
         """Giám sát cấu trúc website theo số lượng: danh mục hôm nay < 50% trung vị 7 ngày, hoặc đã bỏ cuộc
         (lỗi 2 lần) dù các ngày trước vẫn có dữ liệu -> Telegram. Mỗi danh mục báo tối đa 1 lần/ngày.
-        Chạy cả khi lượt này lỗi (all_done) – chính lúc đó cần cảnh báo nhất."""
+        Chạy cả khi lượt này lỗi (all_done) – chính lúc đó cần cảnh báo nhất.
+        Kèm theo: xóa tin Telegram của các lượt chạy đã bị xóa khỏi Airflow (vd. xóa tay trên giao diện)."""
         from airflow.providers.postgres.hooks.postgres import PostgresHook
-        from fnb.alerts import alert_anomalies
+        from fnb.alerts import alert_anomalies, sync_run_messages
 
         with PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_conn() as conn:
-            n = alert_anomalies(conn, pendulum.now(VN_TZ).date())
-        print(n)
+            print(alert_anomalies(conn, pendulum.now(VN_TZ).date()))
+            sync_run_messages(conn)
 
     # none_failed: chạy cả ở các lượt mỗi giờ không có dữ liệu mới (load_duckdb bị bỏ qua) – để tới 9h vẫn gửi
     # được bản tin dù không còn gì để thu thập; KHÔNG chạy khi dbt_test / load_duckdb lỗi (dữ liệu chưa tin được).

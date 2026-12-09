@@ -5,6 +5,9 @@
 # Cau hinh Claude Code tren may
 .claude/
 
+# Cau hinh VS Code tren may
+.vscode/
+
 # File khoa tam cua Word/LibreOffice
 ~$*
 .~lock.*#
@@ -14,3 +17,7 @@ CLAUDE.md
 
 # README chi tiết chỉ để xem trên máy (README trên GitHub là README.md ở gốc repo)
 elt-data-engineering-datn/README.md
+
+# Tai lieu do an + bao cao LaTeX: chi giu tren may (repo public)
+tai_lieu_DATN/
+/bao_cao_latex/

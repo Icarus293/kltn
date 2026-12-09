@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS raw._ingestion_log (
 -- nhóm chuẩn dùng chung giữa các website (khai báo `group` trong categories.yaml)
 ALTER TABLE raw.fnb_product_snapshot ADD COLUMN IF NOT EXISTS category_group text;
 ALTER TABLE raw._ingestion_log ADD COLUMN IF NOT EXISTS category_group text;
+-- nạp được nhưng thiếu nhiều so với lịch sử (status vẫn 'success' vì dữ liệu đã nạp) -> lượt sau cào lại
+ALTER TABLE raw._ingestion_log ADD COLUMN IF NOT EXISTS partial boolean NOT NULL DEFAULT false;
 """
 
 COLUMNS = [
@@ -76,18 +78,45 @@ def ensure_tables(conn) -> None:
 
 def categories_done(conn, snapshot_date: date, max_skips: int = 2) -> set[tuple[str, str]]:
     """(website, danh mục) không cần thu thập nữa trong ngày: đã thành công, hoặc đã bị bỏ qua
-    `max_skips` lần (vd. trang trống) – để lượt chạy mỗi giờ không mở đi mở lại trang không có dữ liệu."""
+    `max_skips` lần (vd. trang trống) – để lượt chạy mỗi giờ không mở đi mở lại trang không có dữ liệu.
+    Lần bỏ qua do lỗi tạm thời (RobotsUnavailable, NetworkUnavailable – mất mạng, website lỗi tạm thời) KHÔNG được tính: lượt sau tự thử lại.
+    Lần nạp "thiếu" (partial) chưa tính là xong: lượt sau cào lại; thiếu `max_skips` lần thì chấp nhận
+    (có thể website thật sự bớt sản phẩm)."""
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT site, category FROM raw._ingestion_log
             WHERE snapshot_date = %s
             GROUP BY site, category
-            HAVING bool_or(status = 'success') OR count(*) FILTER (WHERE status = 'skipped') >= %s
+            HAVING bool_or(status = 'success' AND NOT partial)
+                OR count(*) FILTER (WHERE (status = 'success' AND partial)
+                                       OR (status = 'skipped'
+                                           AND coalesce(error, '') NOT LIKE '%%RobotsUnavailable%%'
+                                           AND coalesce(error, '') NOT LIKE '%%NetworkUnavailable%%')) >= %s
             """,
             (snapshot_date, max_skips),
         )
         return {(s, c) for s, c in cur.fetchall()}
+
+
+def category_history(conn, site: str, category: str, snapshot_date: date) -> tuple[float | None, int, int]:
+    """(trung vị số sản phẩm 7 ngày trước, số ngày có dữ liệu, số dòng đã nạp hôm nay) của một danh mục."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH h AS (SELECT snapshot_date, count(*) AS n FROM raw.fnb_product_snapshot
+                       WHERE site = %(s)s AND category = %(c)s
+                         AND snapshot_date BETWEEN %(d)s::date - 7 AND %(d)s::date - 1
+                       GROUP BY 1)
+            SELECT (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY n) FROM h),
+                   (SELECT count(*) FROM h),
+                   (SELECT count(*) FROM raw.fnb_product_snapshot
+                    WHERE site = %(s)s AND category = %(c)s AND snapshot_date = %(d)s)
+            """,
+            {"s": site, "c": category, "d": snapshot_date},
+        )
+        median, days, today = cur.fetchone()
+    return (float(median) if median is not None else None), days, today
 
 
 def load_snapshot(conn, result: ParseResult, snapshot_date: date, run_id: str, source_file: str,
@@ -120,7 +149,7 @@ def load_snapshot(conn, result: ParseResult, snapshot_date: date, run_id: str, s
 
 def write_log(conn, *, run_id: str, site: str, category: str, snapshot_date: date, started_at: datetime,
               status: str, crawl: dict | None = None, result: ParseResult | None = None,
-              rows_loaded: int | None = None, error: str | None = None) -> None:
+              rows_loaded: int | None = None, error: str | None = None, partial: bool = False) -> None:
     crawl = crawl or {}
     offer = (result.offer_count if result else None) or crawl.get("offer_count")
     coverage = None
@@ -131,13 +160,13 @@ def write_log(conn, *, run_id: str, site: str, category: str, snapshot_date: dat
             """
             INSERT INTO raw._ingestion_log (run_id, site, category, category_group, snapshot_date, started_at,
                 crawl_seconds, actions, items_seen, offer_count, rows_extracted, rows_loaded, coverage_pct, raw_file,
-                status, error)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                status, error, partial)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 run_id, site, category, crawl.get("group"), snapshot_date, started_at, crawl.get("seconds"),
                 crawl.get("actions"), crawl.get("items_seen"), offer, len(result.records) if result else None,
-                rows_loaded, coverage, crawl.get("file"), status, (error or "")[:2000] or None,
+                rows_loaded, coverage, crawl.get("file"), status, (error or "")[:2000] or None, partial,
             ),
         )
     conn.commit()

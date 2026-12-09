@@ -9,12 +9,14 @@ Chạy tay:  cd /opt/airflow/plugins && python -m fnb.telegram_bot
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
 import time
 import traceback
 from datetime import date, datetime
+from pathlib import Path
 
 import psycopg2
 import requests
@@ -32,13 +34,14 @@ DESCRIPTION = (
     "🟠 số sản phẩm bất thường (website đổi cấu trúc, tải thiếu)\n"
     "✅ sự cố đã khôi phục\n"
     "📊 bản tin giá mỗi ngày\n\n"
-    "Lệnh: /status tình trạng hôm nay · /bantin bản tin mới nhất · /gia <tên> so giá một sản phẩm · /help"
+    "Lệnh: /status tình trạng hôm nay · /bantin bản tin mới nhất · /gia <tên> so giá một sản phẩm · /link link dashboard · /help"
 )
 SHORT_DESCRIPTION = "Cảnh báo & bản tin giá 5 siêu thị, 3 chuỗi F&B – đồ án ELT (Airflow, dbt)."
 COMMANDS = [
     ("status", "Tình trạng thu thập hôm nay"),
     ("bantin", "Bản tin giá mới nhất"),
     ("gia", "So giá một sản phẩm, vd. /gia sữa tươi vinamilk"),
+    ("link", "Link công khai của dashboard và Airflow"),
     ("help", "Hướng dẫn và ý nghĩa các thông báo"),
 ]
 
@@ -50,6 +53,7 @@ Bot gắn với hệ thống ELT tự động thu thập giá công khai trên k
 /bantin – bản tin giá của ngày gần nhất có dữ liệu
 /gia &lt;tên sản phẩm&gt; – tìm sản phẩm ở mọi siêu thị, so đơn giá (đ/kg, đ/lít…). Gõ có dấu hoặc không dấu đều được.
    Ví dụ: <code>/gia sữa tươi vinamilk 1 lít</code>, <code>/gia nuoc mam nam ngu</code>
+/link – link công khai (Cloudflare) của dashboard và Airflow; link đổi khi khởi động lại, bot tự gửi link mới
 
 <b>Thông báo tự động</b>
 🔴 <b>Tác vụ lỗi</b> – một bước trong Airflow lỗi sau khi đã tự thử lại → mở log xem nguyên nhân
@@ -297,9 +301,70 @@ def handle_text(text: str) -> str:
     return random.choice(FALLBACK_REPLIES)
 
 
+# --------------------------------------------------------------------------- /link (Cloudflare Quick Tunnel)
+# (tên, địa chỉ metrics nội bộ của container cloudflared, ghi chú đăng nhập). Link https://<ngẫu-nhiên>.trycloudflare.com
+# đổi mỗi lần container tunnel khởi động lại -> bot hỏi định kỳ, thấy đổi thì tự gửi link mới vào nhóm.
+TUNNELS = [
+    ("📊 Dashboard", "http://tunnel:20241/quicktunnel", "đăng nhập bằng tài khoản dashboard được cấp"),
+    ("🛠 Airflow", "http://tunnel-airflow:20241/quicktunnel", "tài khoản quyền User (xem, chạy DAG; không vào Admin)"),
+]
+LINK_CHECK_SECONDS = 60
+LINK_STATE = Path("/opt/airflow/data/state/tunnel_links.json")   # link đã gửi gần nhất (không gửi lại khi bot khởi động lại)
+
+
+def tunnel_links() -> dict[str, str | None]:
+    links = {}
+    for name, url, _ in TUNNELS:
+        try:
+            host = requests.get(url, timeout=3).json().get("hostname")
+        except Exception:      # tunnel đang tắt / đang xin link
+            host = None
+        links[name] = f"https://{host}" if host else None
+    return links
+
+
+def links_text(links: dict[str, str | None], header: str) -> str:
+    lines = [header]
+    for name, _, note in TUNNELS:
+        url = links.get(name)
+        lines.append(f"{name}: {esc(url)}\n   <i>{note}</i>" if url
+                     else f"{name}: <i>chưa có (tunnel đang tắt hoặc đang xin link)</i>")
+    lines.append("\nLink đổi mỗi khi tunnel khởi động lại – bot sẽ tự gửi link mới.")
+    return "\n".join(lines)
+
+
+def cmd_link(_args: str) -> str:
+    return links_text(tunnel_links(), "🔗 <b>Link công khai hiện tại</b>")
+
+
+def _load_sent_links() -> dict:
+    try:
+        return json.loads(LINK_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def announce_new_links(sent: dict) -> dict:
+    """Có link mới (khác link đã gửi) -> gửi vào TELEGRAM_CHAT_ID. Trả về danh sách link đã gửi (cập nhật)."""
+    links = tunnel_links()
+    if not any(url and url != sent.get(name) for name, url in links.items()):
+        return sent
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    if chat_id:
+        reply(int(chat_id), links_text(links, "🔗 <b>Link công khai mới</b> (tunnel vừa khởi động lại)"))
+    sent = {**sent, **{k: v for k, v in links.items() if v}}
+    try:
+        LINK_STATE.parent.mkdir(parents=True, exist_ok=True)
+        LINK_STATE.write_text(json.dumps(sent), encoding="utf-8")
+    except OSError as exc:
+        print(f"Không lưu được {LINK_STATE}: {exc}")
+    print("Đã gửi link công khai mới")
+    return sent
+
+
 # --------------------------------------------------------------------------- vòng lặp chính
 HANDLERS = {"start": lambda a: HELP, "help": lambda a: HELP, "status": cmd_status, "bantin": cmd_bantin,
-            "gia": cmd_gia}
+            "gia": cmd_gia, "link": cmd_link}
 
 
 def handle(msg: dict, allowed: set[int]) -> None:
@@ -345,7 +410,14 @@ def main() -> None:
     except Exception as exc:
         print(f"Không đặt được lời giới thiệu: {exc}")
     offset, backoff = None, 5
+    sent_links, next_link_check = _load_sent_links(), 0.0
     while True:
+        if time.monotonic() >= next_link_check:
+            next_link_check = time.monotonic() + LINK_CHECK_SECONDS
+            try:
+                sent_links = announce_new_links(sent_links)
+            except Exception as exc:
+                print(f"Lỗi kiểm tra link tunnel: {type(exc).__name__}: {str(exc)[:200]}")
         try:
             # long polling: Telegram giữ kết nối tối đa 50 giây chờ tin mới
             updates = call("getUpdates", http_timeout=70, timeout=50, offset=offset, allowed_updates=["message"])

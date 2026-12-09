@@ -192,6 +192,8 @@ services:
     environment:
       DUCKDB_MARTS_PATH: /datawarehouse/duckdb/fnb_marts.duckdb
       TZ: Asia/Ho_Chi_Minh
+      # tài khoản đăng nhập (tên:vai_trò:hash;...) – đặt trong .env; để trống = không cần đăng nhập
+      DASHBOARD_USERS: ${DASHBOARD_USERS:-}
     volumes:
       - ../dashboard:/app                  # sửa code -> tự tải lại, không cần build lại
       - ../datawarehouse/duckdb:/datawarehouse/duckdb:ro
@@ -215,36 +217,36 @@ services:
 
   # Link công khai cho dashboard qua Cloudflare Quick Tunnel (không cần tài khoản, không mở cổng mạng):
   # cloudflared nối RA Cloudflare và trả về link https://<ngẫu-nhiên>.trycloudflare.com -> elt-dashboard:8501.
-  # Link ĐỔI mỗi lần container khởi động lại. Chỉ chạy khi bật rõ ràng (profile "public"):
-  #   docker compose --profile public up -d tunnel
-  #   docker logs elt-tunnel 2>&1 | findstr trycloudflare     (xem link)
-  #   docker compose stop tunnel                               (tắt link)
+  # Link ĐỔI mỗi lần container khởi động lại -> bot Telegram tự gửi link mới vào nhóm (và lệnh /link).
+  # Tự chạy cùng `docker compose up -d` và khi máy / Docker khởi động lại (restart: unless-stopped).
+  # Bot đọc link qua cổng metrics nội bộ http://tunnel:20241/quicktunnel (không mở ra máy chủ, không cần docker.sock).
+  #   docker compose stop tunnel tunnel-airflow                (tắt link khi không cần công khai)
+  #   docker logs elt-tunnel 2>&1 | findstr trycloudflare      (xem link thủ công)
+  # Lỗi 429 (dịch vụ miễn phí giới hạn số lần xin link): container thoát, Docker tự chạy lại với thời gian chờ tăng dần.
   tunnel:
     # cloudflared 2026.12.0, pin theo digest (không tự nâng cấp)
     image: cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     container_name: elt-tunnel
-    profiles: ["public"]
-    command: ["tunnel", "--no-autoupdate", "--url", "http://dashboard:8501"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:20241", "--url", "http://dashboard:8501"]
     depends_on:
       - dashboard
-    # không tự khởi động lại: dịch vụ link miễn phí giới hạn số lần xin tunnel (lỗi 429 nếu xin dồn dập);
-    # link vốn đổi mỗi lần chạy -> bật tay khi cần trình bày / gửi link
-    restart: "no"
+    networks:
+      - default            # cùng mạng với dashboard
+      - elt_network        # để bot Telegram đọc được link
+    restart: unless-stopped
 
   # Link công khai cho giao diện Airflow (cùng cơ chế Quick Tunnel như dashboard). Người ngoài đăng nhập bằng
   # tài khoản riêng quyền "User" (xem + chạy DAG, không vào Admin), KHÔNG dùng tài khoản admin.
-  #   docker compose --profile public up -d tunnel-airflow
-  #   docker logs elt-tunnel-airflow 2>&1 | findstr trycloudflare
   tunnel-airflow:
     image: cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     container_name: elt-tunnel-airflow
-    profiles: ["public"]
-    command: ["tunnel", "--no-autoupdate", "--url", "http://airflow-webserver:8080"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:20241", "--url", "http://airflow-webserver:8080"]
     depends_on:
       - airflow-webserver
+      - tunnel             # xin link sau tunnel dashboard (hai yêu cầu dồn cùng lúc dễ bị 429)
     networks:
       - elt_network
-    restart: "no"
+    restart: unless-stopped
 
   # Chạy dbt ad-hoc (không tự start với `docker compose up`):
   #   docker compose run --rm dbt debug

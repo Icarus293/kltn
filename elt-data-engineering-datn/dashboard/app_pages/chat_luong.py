@@ -69,3 +69,9 @@ with st.container(border=True):
                      "crawl_minutes": st.column_config.NumberColumn("Phút cào", format="%.1f"),
                      "attempt_count": st.column_config.NumberColumn("Lần thử", help="Gồm cả lượt thử lại trong ngày"),
                  })
+    ui.excel_button(df.sort_values(["snapshot_date", "site_name"], ascending=[False, True]),
+                    "Chất lượng thu thập", {
+        "snapshot_date": "Ngày", "site_name": "Website", "category_count": "Danh mục", "success_count": "Thành công",
+        "skipped_count": "Bỏ qua", "failed_count": "Lỗi", "success_rate_pct": "Tỉ lệ thành công (%)",
+        "rows_loaded": "Dòng nạp", "avg_coverage_pct": "Độ phủ TB (%)", "min_coverage_pct": "Độ phủ thấp nhất (%)",
+        "crawl_minutes": "Phút cào", "attempt_count": "Lần thử"})

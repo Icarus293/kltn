@@ -54,6 +54,32 @@ def pick_snapshot(key: str, label: str = "Dữ liệu"):
                         format_func=lambda x: x if x == LATEST else x.strftime("%d/%m/%Y"))
 
 
+SUPERMARKETS = ["Bách Hóa Xanh", "Lotte Mart", "Co.op Online", "Kingfoodmart", "Siêu thị GO!"]
+
+
+def global_filters() -> None:
+    """Bộ lọc chung ở thanh bên (vẽ ở streamlit_app.py nên luôn hiện -> giữ nguyên khi chuyển trang):
+    ngày dữ liệu và các siêu thị. Các trang đọc qua selected_snapshot() / selected_sites()."""
+    st.markdown("**:material/filter_alt: Bộ lọc chung**")
+    options = [LATEST] + snapshot_dates()
+    if st.session_state.get("g_date") not in options:      # ngày đã chọn không còn (dữ liệu mới) -> về mặc định
+        st.session_state["g_date"] = LATEST
+    st.selectbox("Dữ liệu", options, key="g_date",
+                 format_func=lambda x: x if x == LATEST else x.strftime("%d/%m/%Y"))
+    st.pills("Siêu thị", SUPERMARKETS, selection_mode="multi", default=SUPERMARKETS, key="g_sites",
+             help="Áp dụng cho các trang so sánh, khuyến mãi, tổng quan. Bỏ chọn hết = tất cả.")
+
+
+def selected_snapshot():
+    return st.session_state.get("g_date", LATEST)
+
+
+def selected_sites(present: list[str]) -> list[str]:
+    """Các siêu thị đang chọn ở bộ lọc chung, chỉ giữ những website có dữ liệu; chuỗi F&B luôn giữ."""
+    chosen = set(st.session_state.get("g_sites") or SUPERMARKETS)
+    return [s for s in present if s in chosen or s not in SUPERMARKETS] or present
+
+
 def snapshot_filter(choice, table: str = "t") -> tuple[str, tuple]:
     """Điều kiện SQL cho lựa chọn ở pick_snapshot (bảng có cột site, snapshot_date)."""
     if choice == LATEST:

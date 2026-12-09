@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import ui
-from data import LATEST, pick_snapshot, q, site_dates, snapshot_filter
+from data import LATEST, q, selected_sites, selected_snapshot, site_dates, snapshot_filter
 
 ui.page_header("So sánh siêu thị", ":material/compare_arrows:",
                "đơn giá **trung vị** – ít bị kéo lệch bởi vài sản phẩm quá đắt / quá rẻ")
@@ -17,8 +17,8 @@ METRICS = {
     "Số sản phẩm": ("product_count", "int"),
 }
 
+d = selected_snapshot()          # ngày + siêu thị: bộ lọc chung ở thanh bên
 with st.container(horizontal=True, vertical_alignment="bottom", gap="medium"):
-    d = pick_snapshot("cmp_date")
     label = st.segmented_control("Chỉ số", list(METRICS), default="Đơn giá đ/kg", required=True,
                                  key="metric", bind="query-params")
 col, kind = METRICS[label]
@@ -34,9 +34,8 @@ if d == LATEST:
 elif missing:
     st.caption(f":material/info: Ngày {d:%d/%m} chưa có dữ liệu của **{', '.join(missing)}** "
                f"(chưa tới lượt thu thập hoặc máy tắt hôm đó) – chọn “{LATEST}” để so sánh đủ.")
-with st.container(horizontal=True, vertical_alignment="bottom", gap="medium"):
-    sites = st.pills("Siêu thị", present, selection_mode="multi", default=present, key="cmp_sites") or present
-    only_all = st.toggle("Chỉ nhóm có ở mọi siêu thị đã chọn", value=False, key="only_all")
+sites = selected_sites(present)
+only_all = st.toggle("Chỉ nhóm có ở mọi siêu thị đã chọn", value=False, key="only_all")
 
 df = df_all[df_all["site_name"].isin(sites) & df_all[col].notna()]
 n_sites = df.groupby("category_name")["site_name"].transform("nunique")
@@ -111,6 +110,7 @@ with st.expander("Bảng số liệu", icon=":material/table:"):
     st.dataframe(ui.fmt_table(show, money=cols if kind == "money" else (),
                               percent=cols if kind == "pct" else (), ints=cols if kind == "int" else ()),
                  hide_index=True, alt=f"Bảng {label} theo nhóm hàng")
+    ui.excel_button(show, f"So sánh {label}", key="xlsx_so_sanh_nhom")
 
 # ---------------------------------------------------------------- tìm một sản phẩm ở mọi siêu thị
 with st.container(border=True):
@@ -159,3 +159,8 @@ with st.container(border=True):
                     "std_unit_price_vnd": "Đơn giá chuẩn", "std_unit": "Theo",
                     "product_url": st.column_config.LinkColumn("Link", display_text="Mở"),
                 })
+            ui.excel_button(found, f"Tìm sản phẩm {kw}", {
+                "site_name": "Siêu thị", "product_name": "Sản phẩm", "price_vnd": "Giá bán (đ)",
+                "list_price_vnd": "Giá gốc (đ)", "discount_pct": "Giảm (%)", "std_unit_price_vnd": "Đơn giá chuẩn (đ)",
+                "std_unit": "Theo đơn vị", "product_url": "Link"},
+                note=f"Từ khóa: “{kw}” · lần thu thập mới nhất của mỗi siêu thị", key="xlsx_so_sanh_tim")

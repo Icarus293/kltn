@@ -4,21 +4,20 @@ import pandas as pd
 import streamlit as st
 
 import ui
-from data import pick_snapshot, q, snapshot_filter
+from data import q, selected_sites, selected_snapshot, snapshot_filter
 
 ui.page_header("Khuyến mãi", ":material/sell:")
 
-with st.container(horizontal=True, vertical_alignment="bottom", gap="medium"):
-    d = pick_snapshot("promo_date")
-    cond, params = snapshot_filter(d)
-    df_all = q(f"select * from marts.mart_promotion t where {cond}", *params)
-    present = [s for s in ui.SITES if s in set(df_all["site_name"])]
-    sites = st.pills("Siêu thị", present, selection_mode="multi", default=present, key="promo_sites")
-    with st.popover("Nhóm hàng", icon=":material/tune:"):
-        groups = st.multiselect("Nhóm hàng", sorted(df_all["category_name"].unique()), placeholder="Tất cả",
-                                key="promo_groups")
+# ngày và siêu thị lấy từ bộ lọc chung ở thanh bên; nhóm hàng là bộ lọc riêng của trang
+d = selected_snapshot()
+cond, params = snapshot_filter(d)
+df_all = q(f"select * from marts.mart_promotion t where {cond}", *params)
+present = [s for s in ui.SITES if s in set(df_all["site_name"])]
+sites = selected_sites(present)
+with st.popover("Nhóm hàng", icon=":material/tune:"):
+    groups = st.multiselect("Nhóm hàng", sorted(df_all["category_name"].unique()), placeholder="Tất cả",
+                            key="promo_groups")
 
-sites = sites or present      # bỏ chọn hết = tất cả
 df = df_all[df_all["site_name"].isin(sites)]
 if groups:
     df = df[df["category_name"].isin(groups)]
@@ -75,3 +74,9 @@ with st.container(border=True):
             "promo_snapshots": st.column_config.NumberColumn("Số ngày", help="Số lần thu thập liên tiếp còn giảm giá"),
             "product_url": st.column_config.LinkColumn("Link", display_text="Mở"),
         })
+    ui.excel_button(df.sort_values(["discount_pct", "discount_vnd"], ascending=False), "Sản phẩm khuyến mãi", {
+        "snapshot_date": "Ngày", "site_name": "Siêu thị", "product_name": "Sản phẩm", "category_name": "Nhóm hàng",
+        "list_price_vnd": "Giá gốc (đ)", "price_vnd": "Giá bán (đ)", "discount_vnd": "Giảm (đ)",
+        "discount_pct": "Giảm (%)", "is_flash_sale": "Flash sale", "promo_start_date": "Giảm từ ngày",
+        "promo_snapshots": "Số lần còn giảm", "product_url": "Link"},
+        note=f"Toàn bộ {len(df)} sản phẩm đang giảm giá theo bộ lọc (màn hình chỉ hiện 50 sản phẩm giảm sâu nhất)")

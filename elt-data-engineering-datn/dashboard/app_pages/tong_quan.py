@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import ui
-from data import LATEST, q, site_dates, snapshot_dates, snapshot_filter
+from data import LATEST, q, selected_sites, selected_snapshot, site_dates, snapshot_dates, snapshot_filter
 
 ui.page_header("Tổng quan thị trường", ":material/dashboard:")
 
@@ -38,19 +38,25 @@ sd = site_dates()
 st.caption("Thẻ KPI: ngày **" + f"{d:%d/%m/%Y}" + f"** · có **{len(dates)}** ngày dữ liệu (sparkline = xu hướng theo ngày). "
            "Các phần dưới: lần thu thập mới nhất của mỗi website – "
            + " · ".join(f"{r.site_name} {r.d:%d/%m}" for r in sd.itertuples()))
-LCOND, _ = snapshot_filter(LATEST, "f")
+# phần dưới theo bộ lọc chung (thanh bên): ngày dữ liệu + siêu thị
+SNAP = selected_snapshot()
+LCOND, LPAR = snapshot_filter(SNAP, "f")
+CHOSEN = selected_sites(ui.SITES)
+if SNAP != LATEST:
+    st.caption(f":material/filter_alt: Đang xem ngày **{SNAP:%d/%m/%Y}** theo bộ lọc chung.")
 
 # ---------------------------------------------------------------- thẻ từng website
 by_site = q(f"""
     select s.site_name, count(*) as n, avg(f.is_discounted::int) * 100 as disc,
            count(*) filter (where f.is_flash_sale) as flash, count(distinct f.category_group) as groups
     from marts.fct_price_daily f join marts.dim_site s using (site)
-    where {LCOND} group by 1""").set_index("site_name")
+    where {LCOND} group by 1""", *LPAR).set_index("site_name")
+by_site = by_site[by_site.index.isin(CHOSEN)]
 menu = q("""select m.*, s.site_name from marts.mart_fnb_menu m join marts.dim_site s using (site)
              where m.snapshot_date = (select max(snapshot_date) from marts.mart_fnb_menu where site = m.site)""")
 
 grid = st.grid(3, gap="medium", min_column_width=300)
-for site in [s for s in ui.SITES if s in by_site.index or s in set(menu["site_name"])]:
+for site in [s for s in CHOSEN if s in by_site.index or s in set(menu["site_name"])]:
     with grid.container(border=True, height="stretch"):
         st.markdown(f"{ui.SITE_ICONS[site]} **{site}**")
         a, b, c = st.columns(3)
@@ -69,7 +75,8 @@ st.space("small")
 
 # ---------------------------------------------------------------- nhóm hàng + mức giảm
 cmp_ = q(f"""select category_name, site_name, product_count, discounted_count, discounted_share_pct, sort_order
-            from marts.mart_category_compare f where {LCOND} order by sort_order""")
+            from marts.mart_category_compare f where {LCOND} order by sort_order""", *LPAR)
+cmp_ = cmp_[cmp_["site_name"].isin(CHOSEN)]
 left, right = st.columns([3, 2], gap="medium")
 
 with left.container(border=True, height="stretch"):
@@ -82,13 +89,16 @@ with left.container(border=True, height="stretch"):
 
 with right.container(border=True, height="stretch"):
     ui.card_title("Mức giảm giá đang áp dụng", "Sản phẩm đang khuyến mãi của các siêu thị", ":material/percent:")
-    promo = q(f"select discount_tier, count(*) as n from marts.mart_promotion f where {LCOND} group by 1 order by 1")
+    promo = q(f"select discount_tier, site_name, count(*) as n from marts.mart_promotion f where {LCOND} "
+              "group by 1, 2 order by 1", *LPAR)
+    promo = promo[promo["site_name"].isin(CHOSEN)].groupby("discount_tier", as_index=False)["n"].sum()
     promo["tier"] = promo["discount_tier"].str[3:].map(lambda s: "Giảm " + s)
     st.echarts_chart(ui.donut(promo[["tier", "n"]], "tier", "n", colors=ui.ordinal_colors(),
                               center_text=ui.num(promo["n"].sum()) + "\nsản phẩm"),
                      height=300, alt="Phần lớn sản phẩm khuyến mãi giảm 10–29%")
     top = q(f"""select product_name, site_name, discount_pct from marts.mart_promotion f
-               where {LCOND} order by discount_pct desc, discount_vnd desc limit 6""")
+               where {LCOND} order by discount_pct desc, discount_vnd desc limit 200""", *LPAR)
+    top = top[top["site_name"].isin(CHOSEN)].head(6)
     st.markdown("**Giảm sâu nhất hôm nay**")
     st.dataframe(top, hide_index=True, alt="Sáu sản phẩm giảm giá sâu nhất",
                  column_config={

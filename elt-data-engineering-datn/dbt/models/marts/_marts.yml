@@ -108,3 +108,22 @@ models:
           combination_of_columns: [snapshot_date, site]
       - dbt_utils.expression_is_true:
           expression: "success_count + skipped_count + failed_count = category_count"
+
+  - name: mart_product_pairs
+    description: "Cặp ứng viên ghép cùng sản phẩm giữa hai siêu thị (chia khối theo nhóm hàng + quy cách, tương đồng trigram tên, chọn nhau tốt nhất, độ tương đồng >= 0,3)."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [key_a, key_b]
+      - dbt_utils.expression_is_true:
+          expression: "site_a < site_b and similarity between 0.3 and 1"
+
+  - name: mart_product_match
+    description: "Nhóm cùng một sản phẩm ở >= 2 siêu thị (cặp có độ tương đồng >= var match_min_similarity, gom thành phần liên thông), kèm giá mới nhất -> so giá 1:1."
+    columns:
+      - name: product_key
+        tests: [unique, not_null]
+      - name: group_id
+        tests: [not_null]
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "n_sites >= 2"

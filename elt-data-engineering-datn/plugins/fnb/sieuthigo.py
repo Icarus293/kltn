@@ -28,11 +28,19 @@ CONFIRM_STORE_JS = r"""
 const b = [...document.querySelectorAll('button')].filter(
   b => b.offsetParent && (b.innerText || '').toUpperCase().includes('CHỌN SIÊU THỊ CỦA BẠN')).pop();
 if (b) { b.click(); return true } return false;"""
+# Trang dài hơn 1.000 thẻ: mỗi lần "Xem thêm" Chrome dựng lại cả danh sách -> lần bấm thứ 126–150 mất ~40 giây.
+# content-visibility:auto = Chrome bỏ qua việc vẽ thẻ nằm ngoài màn hình (HTML / dữ liệu không đổi).
+# Đo 09/12, 80 lần bấm Bánh kẹo: 642 giây -> 425 giây, lần bấm 61–80 trung bình 8 giây (trước đó 10–20 giây).
+# (Khảo sát 09/12: bộ lọc danh mục con của GO! không có URL riêng, không áp dụng được khi tự động -> không chia nhỏ được.)
+LIGHT_RENDER_JS = r"""const s=document.createElement('style');
+s.textContent='.stick_camp_prod_item{content-visibility:auto;contain-intrinsic-size:auto 320px}';
+document.head.appendChild(s);"""
 PRICE = re.compile(r"(\d{1,3}(?:[.,]\d{3})+|\d+)\s*đ")
 MORE_PAUSE = 1.5     # giây nghỉ sau mỗi lần bấm "Xem thêm" (chỉ là 1 request API, không tải lại trang)
 STALE_WAIT = 3.0     # chưa thấy sản phẩm mới -> chờ thêm (máy chủ GO! trả các trang sau chậm dần)
 STALE_LIMIT = 5      # 5 lần bấm liền không thêm sản phẩm -> coi là hết (06/12: dừng sau 3 lần thì thiếu
                      # nhiều – Đồ uống 108/748 – khi máy chủ chậm)
+MAX_CLICKS = 150     # trần số lần bấm; chạm trần -> capped=True trong meta (Bánh kẹo 07/12, 09/12 chạm đúng 150)
 
 
 def page_url(slug: str) -> str:
@@ -50,22 +58,28 @@ def crawl(browser: Browser, slug: str) -> tuple[str, dict]:
         time.sleep(1)
     if not browser.count(CARD_CSS):
         raise TimeoutError(f"không thấy sản phẩm ({CARD_CSS}) trên {page_url(slug)}")
-    seen, clicks = _load_all(browser)
-    return browser.html, {"items_seen": seen, "actions": clicks, "store": STORE}
+    browser.driver.execute_script(LIGHT_RENDER_JS)
+    stats = _load_all(browser)
+    return browser.html, {**stats, "store": STORE}
 
 
-def _load_all(browser: Browser, max_clicks: int = 150) -> tuple[int, int]:
+def _load_all(browser: Browser, max_clicks: int = MAX_CLICKS) -> dict:
     """Bấm "Xem thêm sản phẩm" đến hết, nghỉ MORE_PAUSE giây sau mỗi lần bấm.
 
     Nút có thể bị coi là "ẩn" (sau lần bấm đầu, hoặc khi không tải ảnh) nhưng vẫn bấm được bằng JS -> có nút là
     bấm; dừng khi hết nút hoặc STALE_LIMIT lần bấm liền không thêm sản phẩm (mỗi lần như vậy chờ thêm STALE_WAIT).
     Đo 05–06/12 (danh mục Sữa, ~860 sản phẩm): cuộn + bấm + nghỉ 2 lần 2,5 giây, có tải ảnh: 25 phút; cách này
     + không tải ảnh: 11 phút. Chờ "đến khi số thẻ tăng" chậm hơn (18 phút) vì API của GO! trả trang sau chậm dần;
-    gọi thẳng API thì không được (API yêu cầu chữ ký bảo mật do trang tạo – không né cơ chế này)."""
+    gọi thẳng API thì không được (API yêu cầu chữ ký bảo mật do trang tạo – không né cơ chế này).
+
+    Trả về items_seen, actions, click_secs (thời gian mỗi lần bấm, để biết chậm do máy chủ hay trình duyệt)
+    và capped=True nếu dừng vì chạm trần max_clicks (dữ liệu có thể chưa đủ)."""
     from selenium.webdriver.common.by import By
 
     last, clicks, stale = browser.count(CARD_CSS), 0, 0
+    click_secs: list[float] = []
     while clicks < max_clicks:
+        t0 = time.monotonic()
         buttons = browser.driver.find_elements(By.XPATH, MORE_XPATH)
         if not buttons:
             browser.driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
@@ -83,9 +97,10 @@ def _load_all(browser: Browser, max_clicks: int = 150) -> tuple[int, int]:
             now = browser.count(CARD_CSS)
         stale = stale + 1 if now <= last else 0
         last = max(last, now)
+        click_secs.append(round(time.monotonic() - t0, 1))
         if stale >= STALE_LIMIT:
             break
-    return last, clicks
+    return {"items_seen": last, "actions": clicks, "capped": clicks >= max_clicks, "click_secs": click_secs}
 
 
 def parse(html: str, category: str, slug: str) -> ParseResult:

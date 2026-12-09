@@ -16,7 +16,7 @@ import pendulum
 from airflow.decorators import dag, task
 from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
-from fnb.alerts import task_failure_alert
+from fnb.alerts import task_failure_alert, task_success_resolve
 
 VN_TZ = "Asia/Ho_Chi_Minh"
 WAREHOUSE_CONN = "postgres_warehouse"
@@ -34,7 +34,8 @@ FULL_REFRESH = "{{ '--full-refresh' if params.full_refresh else '' }}"
     schedule=None,
     catchup=False,
     max_active_runs=1,
-    default_args={"on_failure_callback": task_failure_alert},   # tác vụ lỗi -> Telegram
+    default_args={"on_failure_callback": task_failure_alert,     # tác vụ lỗi -> Telegram
+                  "on_success_callback": task_success_resolve},  # chạy lại thành công -> sửa tin thành "đã khắc phục"
     params={
         "full_refresh": Param(False, type="boolean",
                               description="True = dựng lại toàn bộ model nạp tăng dần (int_product_pack_parsed)"),

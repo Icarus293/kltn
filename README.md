@@ -208,6 +208,9 @@ flowchart LR
 - **Lịch** `5 5-23 * * *`: lượt chính lúc 05:05, các giờ sau chỉ thu thập những danh mục còn thiếu hoặc bị lỗi.
 - **Chịu lỗi:** danh mục lỗi được ghi lý do và thử lại ở lượt sau; task chỉ báo lỗi khi toàn bộ danh mục của một web
   hỏng. Lỗi tạm thời (mất mạng khi đọc robots.txt) được thử lại và không tính vào giới hạn bỏ qua trong ngày.
+- **Không mất trắng khi chạy quá lâu:** mỗi website có ngân sách thời gian 150 phút – hết ngân sách thì dừng mở danh
+  mục mới, nạp phần đã xong, phần còn lại lượt sau cào tiếp; lần thử lại trong cùng lượt dùng lại HTML đã lưu, chỉ
+  cào các danh mục còn thiếu.
 - **Cảnh báo:** mọi task lỗi tự gửi tin Telegram (`on_failure_callback`); khi chạy lại thành công, tin đó tự chuyển
   thành "✅ Đã khắc phục" (`on_success_callback`).
 - **Thời gian** một lượt đầy đủ: ~1–1,5 giờ (phần lớn là website chậm nhất); dbt + DuckDB ~3 phút.
@@ -414,15 +417,16 @@ Trong Airflow: bật DAG `crawl_fnb` và `maintenance_cleanup` để tự chạy
 ```bash
 docker exec elt-airflow-scheduler bash -c "cd /opt/airflow/dbt && dbt seed && dbt run && dbt test"
 docker cp tests/test_fnb_base.py elt-airflow-scheduler:/tmp/
-docker exec elt-airflow-scheduler python -m unittest -v /tmp/test_fnb_base.py
+docker exec -w /tmp elt-airflow-scheduler python -m unittest -v test_fnb_base
 ```
 
-**Mở link công khai** (cho người ngoài xem, không cần mở cổng mạng):
+**Link công khai** (Cloudflare Quick Tunnel, không cần mở cổng mạng): hai container `tunnel` (dashboard) và
+`tunnel-airflow` tự chạy cùng hệ thống. Link đổi mỗi lần tunnel khởi động lại – bot Telegram tự gửi link mới vào
+nhóm; gõ `/link` để xem link hiện tại.
 
 ```bash
-docker compose --profile public up -d tunnel tunnel-airflow
-docker logs elt-tunnel 2>&1 | grep trycloudflare          # link dashboard
-docker logs elt-tunnel-airflow 2>&1 | grep trycloudflare  # link Airflow
+docker compose stop tunnel tunnel-airflow                 # tắt link công khai khi không cần
+docker logs elt-tunnel 2>&1 | grep trycloudflare          # xem link thủ công
 ```
 
 > Sửa code trong `plugins/` thì chạy `docker compose restart airflow-scheduler` trước lượt chạy kế tiếp.
@@ -460,7 +464,10 @@ elt-data-engineering-datn/
 - Hệ thống chạy trên máy cá nhân: ngày máy tắt hoặc mất mạng không có dữ liệu (website chỉ hiển thị giá hiện tại).
 - Chuỗi dữ liệu còn ngắn (từ 03/12/2026) – các phân tích xu hướng theo thời gian cần thêm thời gian tích lũy.
 - Các website không công bố số lượng đã bán; giá phụ thuộc khu vực (dùng một kho / cửa hàng cố định).
-- Một số web chậm hoặc không tải đủ (GO! ~60–90 phút/lượt; Kingfoodmart độ phủ ~71%).
+- Một số web chậm hoặc không tải đủ: GO! ~1–2,5 giờ/lượt – danh mục lớn phải bấm "Xem thêm" hơn 150 lần trên một
+  trang ngày càng dài (trình duyệt chậm dần; đã giảm ~1/3 thời gian bằng CSS `content-visibility`), web không có
+  phân trang hay URL danh mục con; Kingfoodmart độ phủ ~71%.
+- Lần cào thiếu (dưới 80% trung vị 7 ngày) được tự cào lại ở lượt sau, nhưng ngày máy tắt sớm thì có thể vẫn thiếu.
 - Ghép sản phẩm theo tên mới bao phủ ~62% cặp đúng; vẫn còn khoảng 12% cặp ghép sai.
 
 **Hướng phát triển:**

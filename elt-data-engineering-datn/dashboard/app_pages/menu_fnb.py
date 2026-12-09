@@ -117,3 +117,7 @@ with st.container(border=True):
                                 "price_per_person_vnd": "Giá / người", "list_price_vnd": "Giá gốc",
                                 "price_change_type": "So với lần trước",
                                 "product_url": st.column_config.LinkColumn("Link", display_text="Mở")})
+    ui.excel_button(view, f"Menu {chain}", {
+        "product_name": "Món", "menu_group": "Nhóm", "is_combo": "Combo", "serving_text": "Khẩu phần",
+        "price_vnd": "Giá (đ)", "price_per_person_vnd": "Giá / người (đ)", "list_price_vnd": "Giá gốc (đ)",
+        "price_change_type": "So với lần trước", "product_url": "Link"})

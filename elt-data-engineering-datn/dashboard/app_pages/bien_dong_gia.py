@@ -97,6 +97,15 @@ with st.container(border=True):
                                 "category_name": "Nhóm", "prev_price_vnd": "Giá trước", "price_vnd": "Giá mới",
                                 "price_change_pct": "Thay đổi", "promo_change_type": "Khuyến mãi",
                                 "product_url": st.column_config.LinkColumn("Link", display_text="Mở")})
+    full = moved.assign(site_name=site, snapshot_date=d).sort_values("price_change_pct")
+    full["promo_change_type"] = full["promo_change_type"].map({
+        "bat_dau_khuyen_mai": "Bắt đầu khuyến mãi", "het_khuyen_mai": "Hết khuyến mãi",
+        "giam_sau_hon": "Giảm sâu hơn", "giam_it_hon": "Giảm ít hơn", "khong_doi": "–"})
+    ui.excel_button(full, f"Biến động giá {site} {d:%d-%m-%Y}", {
+        "snapshot_date": "Ngày", "site_name": "Siêu thị", "product_name": "Sản phẩm", "category_name": "Nhóm hàng",
+        "prev_price_vnd": "Giá trước (đ)", "price_vnd": "Giá mới (đ)", "price_change_pct": "Thay đổi (%)",
+        "promo_change_type": "Khuyến mãi", "product_url": "Link"},
+        note=f"Toàn bộ {len(full)} sản phẩm đổi giá (bảng trên màn hình chỉ hiện 100 thay đổi lớn nhất)")
 
 with st.container(border=True):
     ui.card_title("Lịch sử giá một sản phẩm", "Gõ một phần tên rồi chọn sản phẩm", ":material/timeline:")
