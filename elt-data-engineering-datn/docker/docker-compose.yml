@@ -217,17 +217,24 @@ services:
 
   # Link công khai cho dashboard qua Cloudflare Quick Tunnel (không cần tài khoản, không mở cổng mạng):
   # cloudflared nối RA Cloudflare và trả về link https://<ngẫu-nhiên>.trycloudflare.com -> elt-dashboard:8501.
-  # Link ĐỔI mỗi lần container khởi động lại -> bot Telegram tự gửi link mới vào nhóm (và lệnh /link).
+  # Link ĐỔI mỗi ngày lúc 05:00, khi mất kết nối Cloudflare quá 5 phút, hoặc khi container khởi động lại
+  # (docker/tunnel/run_tunnel.sh) -> bot Telegram tự gửi link mới vào nhóm (và lệnh /link).
   # Tự chạy cùng `docker compose up -d` và khi máy / Docker khởi động lại (restart: unless-stopped).
   # Bot đọc link qua cổng metrics nội bộ http://tunnel:20241/quicktunnel (không mở ra máy chủ, không cần docker.sock).
   #   docker compose stop tunnel tunnel-airflow                (tắt link khi không cần công khai)
   #   docker logs elt-tunnel 2>&1 | findstr trycloudflare      (xem link thủ công)
-  # Lỗi 429 (dịch vụ miễn phí giới hạn số lần xin link): container thoát, Docker tự chạy lại với thời gian chờ tăng dần.
+  # Lỗi 429 (dịch vụ miễn phí giới hạn số lần xin link): run_tunnel.sh chờ tăng dần (30 giây -> tối đa 15 phút) rồi xin lại.
   tunnel:
-    # cloudflared 2026.12.0, pin theo digest (không tự nâng cấp)
-    image: cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    # cloudflared 2026.12.0 (pin digest) chạy dưới run_tunnel.sh: mất kết nối > 5 phút hoặc tới ROTATE_AT mỗi ngày
+    # thì tự xin link mới; bot thấy link đổi sẽ tự gửi vào Telegram
+    build:
+      context: ./tunnel
+      dockerfile: ../dockerfiles/Dockerfile.tunnel
+    image: elt-datn-tunnel:latest
     container_name: elt-tunnel
-    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:20241", "--url", "http://dashboard:8501"]
+    environment:
+      TARGET_URL: http://dashboard:8501
+      ROTATE_AT: "05:00"
     depends_on:
       - dashboard
     networks:
@@ -238,9 +245,11 @@ services:
   # Link công khai cho giao diện Airflow (cùng cơ chế Quick Tunnel như dashboard). Người ngoài đăng nhập bằng
   # tài khoản riêng quyền "User" (xem + chạy DAG, không vào Admin), KHÔNG dùng tài khoản admin.
   tunnel-airflow:
-    image: cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    image: elt-datn-tunnel:latest      # cùng image với service tunnel
     container_name: elt-tunnel-airflow
-    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:20241", "--url", "http://airflow-webserver:8080"]
+    environment:
+      TARGET_URL: http://airflow-webserver:8080
+      ROTATE_AT: "05:02"               # lệch 2 phút với tunnel dashboard: hai lần xin link dồn cùng lúc dễ bị 429
     depends_on:
       - airflow-webserver
       - tunnel             # xin link sau tunnel dashboard (hai yêu cầu dồn cùng lúc dễ bị 429)

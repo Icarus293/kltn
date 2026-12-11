@@ -3,7 +3,8 @@ Bảo trì hằng ngày: dọn các lượt chạy "rỗng" của crawl_fnb cho 
 
 crawl_fnb kiểm tra mỗi giờ 05:05 -> 23:05 để thu thập bù; phần lớn lượt không có gì mới (tác vụ bị bỏ qua, ô hồng).
 DAG này chạy 23:50 mỗi ngày, xóa bản ghi các lượt đó:
-  - lượt rỗng thành công, cũ hơn 1 ngày; lượt rỗng bị lỗi, cũ hơn 7 ngày (giữ để xem nguyên nhân)
+  - lượt rỗng thành công: xóa ngay; lượt rỗng bị lỗi, cũ hơn 7 ngày (giữ để xem nguyên nhân)
+  - (crawl_fnb cũng tự dọn như vậy ở task check_anomalies mỗi giờ; DAG này là lớp dự phòng)
   - lượt có nạp dữ liệu: giữ mãi; dữ liệu kho và tệp log không bị ảnh hưởng
 Cũng dọn lịch sử của chính DAG này sau 7 ngày, rồi xóa tin Telegram của các lượt đã dọn (fnb/alerts.py).
 """
@@ -31,7 +32,8 @@ def maintenance_cleanup():
     def cleanup_crawl_runs():
         from fnb.maintenance import cleanup_runs
 
-        return cleanup_runs("crawl_fnb", loaded_task="dbt_seed", empty_days=1, failed_days=7)
+        # crawl_fnb đã tự dọn lượt rỗng mỗi giờ (check_anomalies); đây là lớp dự phòng
+        return cleanup_runs("crawl_fnb", loaded_task="dbt_seed", empty_days=0, failed_days=7)
 
     @task
     def cleanup_own_runs():

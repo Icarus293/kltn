@@ -1,0 +1,15 @@
+# Đường hầm Cloudflare Quick Tunnel có giám sát (docker/tunnel/run_tunnel.sh): tự xin link mới khi mất kết nối
+# quá 5 phút và đổi link mỗi ngày. Image cloudflared gốc là distroless (không có shell) nên chép tệp chạy sang Alpine.
+# Build context = docker/tunnel (xem docker/docker-compose.yml).
+# cloudflared 2026.12.0, pin theo digest (không tự nâng cấp)
+FROM cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254 AS cloudflared
+
+FROM alpine:3.22
+# tzdata: ROTATE_AT tính theo giờ Việt Nam; ca-certificates: kết nối TLS tới Cloudflare
+RUN apk add --no-cache tzdata ca-certificates
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+COPY run_tunnel.sh /usr/local/bin/run_tunnel.sh
+RUN chmod 0755 /usr/local/bin/run_tunnel.sh
+ENV TZ=Asia/Ho_Chi_Minh HOME=/tmp
+USER nobody
+ENTRYPOINT ["/usr/local/bin/run_tunnel.sh"]

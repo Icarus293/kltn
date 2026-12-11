@@ -24,8 +24,8 @@ import time
 ROLES = {
     "admin":     ("Quản trị hệ thống", "Vận hành hệ thống dữ liệu: xem mọi trang, chất lượng pipeline, danh sách tài khoản"),
     "quan_ly":   ("Ban quản lý", "Nắm toàn cảnh thị trường để ra quyết định: mọi trang phân tích"),
-    "dinh_gia":  ("Định giá & thu mua", "Đặt giá bán, đàm phán nhập hàng: so sánh giá, cùng sản phẩm, khuyến mãi, biến động"),
-    "marketing": ("Marketing", "Lên chương trình khuyến mãi: khuyến mãi, biến động giá, menu F&B"),
+    "dinh_gia":  ("Định giá & thu mua", "Đặt giá bán, đàm phán nhập hàng: so sánh giá, cùng sản phẩm, khuyến mãi, biến động, nhịp độ giá"),
+    "marketing": ("Marketing", "Lên chương trình khuyến mãi: khuyến mãi, biến động và nhịp độ giá, menu F&B"),
     "fnb":       ("Kinh doanh F&B", "Định giá món, combo của chuỗi F&B: menu F&B"),
     "viewer":    ("Khách (demo)", "Xem thử: tổng quan và so sánh giá"),
 }
@@ -36,6 +36,7 @@ PAGE_ROLES = {
     "cung_san_pham": {"admin", "quan_ly", "dinh_gia", "viewer"},
     "khuyen_mai":    {"admin", "quan_ly", "dinh_gia", "marketing"},
     "bien_dong_gia": {"admin", "quan_ly", "dinh_gia", "marketing"},
+    "nhip_do_gia":   {"admin", "quan_ly", "dinh_gia", "marketing"},
     "menu_fnb":      {"admin", "quan_ly", "marketing", "fnb"},
     "chat_luong":    {"admin"},
     "phan_quyen":    {"admin"},

@@ -328,12 +328,16 @@ def crawl_fnb():
         """Giám sát cấu trúc website theo số lượng: danh mục hôm nay < 50% trung vị 7 ngày, hoặc đã bỏ cuộc
         (lỗi 2 lần) dù các ngày trước vẫn có dữ liệu -> Telegram. Mỗi danh mục báo tối đa 1 lần/ngày.
         Chạy cả khi lượt này lỗi (all_done) – chính lúc đó cần cảnh báo nhất.
-        Kèm theo: xóa tin Telegram của các lượt chạy đã bị xóa khỏi Airflow (vd. xóa tay trên giao diện)."""
+        Kèm theo: dọn các lượt "rỗng" TRƯỚC đó (thành công mà không nạp gì – cột ô hồng) để lưới chỉ còn lượt
+        có dữ liệu + lượt mới nhất; lượt rỗng bị lỗi vẫn giữ 7 ngày (fnb/maintenance.py). Lượt hiện tại đang
+        chạy nên không bị đụng tới. Sau đó xóa tin Telegram của các lượt đã bị xóa khỏi Airflow."""
         from airflow.providers.postgres.hooks.postgres import PostgresHook
         from fnb.alerts import alert_anomalies, sync_run_messages
+        from fnb.maintenance import cleanup_runs
 
         with PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_conn() as conn:
             print(alert_anomalies(conn, pendulum.now(VN_TZ).date()))
+            cleanup_runs("crawl_fnb", loaded_task="dbt_seed", empty_days=0, failed_days=7)
             sync_run_messages(conn)
 
     # none_failed: chạy cả ở các lượt mỗi giờ không có dữ liệu mới (load_duckdb bị bỏ qua) – để tới 9h vẫn gửi

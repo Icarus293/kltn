@@ -329,7 +329,7 @@ def links_text(links: dict[str, str | None], header: str) -> str:
         url = links.get(name)
         lines.append(f"{name}: {esc(url)}\n   <i>{note}</i>" if url
                      else f"{name}: <i>chưa có (tunnel đang tắt hoặc đang xin link)</i>")
-    lines.append("\nLink đổi mỗi khi tunnel khởi động lại – bot sẽ tự gửi link mới.")
+    lines.append("\nLink tự đổi mỗi ngày lúc 05:00 (hoặc khi mất kết nối) – bot sẽ tự gửi link mới.")
     return "\n".join(lines)
 
 
@@ -351,7 +351,7 @@ def announce_new_links(sent: dict) -> dict:
         return sent
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if chat_id:
-        reply(int(chat_id), links_text(links, "🔗 <b>Link công khai mới</b> (tunnel vừa khởi động lại)"))
+        reply(int(chat_id), links_text(links, "🔗 <b>Link công khai mới</b>"))
     sent = {**sent, **{k: v for k, v in links.items() if v}}
     try:
         LINK_STATE.parent.mkdir(parents=True, exist_ok=True)

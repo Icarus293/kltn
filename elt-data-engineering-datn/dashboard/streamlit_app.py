@@ -21,6 +21,7 @@ PAGES = [
     ("Phân tích giá", "cung_san_pham", "So giá cùng sản phẩm", ":material/join_inner:"),
     ("Phân tích giá", "khuyen_mai", "Khuyến mãi", ":material/sell:"),
     ("Phân tích giá", "bien_dong_gia", "Biến động giá", ":material/trending_up:"),
+    ("Phân tích giá", "nhip_do_gia", "Nhịp độ giá & KM", ":material/calendar_month:"),
     ("Phân tích giá", "menu_fnb", "Menu F&B", ":material/lunch_dining:"),
     ("Vận hành", "chat_luong", "Chất lượng pipeline", ":material/monitor_heart:"),
     ("Vận hành", "phan_quyen", "Tài khoản & phân quyền", ":material/admin_panel_settings:"),

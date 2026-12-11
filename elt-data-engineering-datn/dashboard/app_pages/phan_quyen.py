@@ -13,7 +13,8 @@ ui.page_header("Tài khoản & phân quyền", ":material/admin_panel_settings:"
                "phân quyền theo **bộ phận**: mỗi vai trò chỉ thấy các trang phục vụ công việc của mình")
 
 PAGE_TITLES = {"tong_quan": "Tổng quan", "so_sanh": "So sánh siêu thị", "cung_san_pham": "So giá cùng sản phẩm",
-               "khuyen_mai": "Khuyến mãi", "bien_dong_gia": "Biến động giá", "menu_fnb": "Menu F&B",
+               "khuyen_mai": "Khuyến mãi", "bien_dong_gia": "Biến động giá",
+               "nhip_do_gia": "Nhịp độ giá & KM", "menu_fnb": "Menu F&B",
                "chat_luong": "Chất lượng pipeline", "phan_quyen": "Tài khoản & phân quyền"}
 
 users = load_users()
@@ -34,7 +35,7 @@ with st.container(border=True):
     ui.card_title("Ma trận phân quyền", "✓ = vai trò được xem trang; trang không được phép không hiện trong menu",
                   ":material/grid_on:")
     matrix = pd.DataFrame({ROLES[r][0]: ["✓" if r in PAGE_ROLES[p] else "" for p in PAGE_ROLES] for r in ROLES},
-                          index=[PAGE_TITLES[p] for p in PAGE_ROLES])
+                          index=[PAGE_TITLES.get(p, p) for p in PAGE_ROLES])
     st.dataframe(matrix.rename_axis("Trang").reset_index(), hide_index=True, alt="Ma trận vai trò và trang")
 st.caption(":material/info: Thêm / đổi tài khoản: sửa DASHBOARD_USERS trong docker/.env (tạo hash bằng "
            "`python auth.py hash \"mật-khẩu\"`) rồi khởi động lại container dashboard.")

@@ -90,6 +90,32 @@ models:
           - accepted_values:
               values: ["1. dưới 10%", "2. 10–29%", "3. 30–49%", "4. từ 50%"]
 
+  - name: mart_price_dynamics
+    description: "Nhịp độ thay đổi giá mỗi ngày theo siêu thị: số sản phẩm đổi giá, bắt đầu / hết khuyến mãi so với ngày liền trước (chỉ so sản phẩm có dữ liệu ngày liền trước)."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, site]
+      - dbt_utils.expression_is_true:
+          expression: "n_price_up + n_price_down = n_price_changed and n_price_changed <= n_compared and n_compared <= n_products"
+      - dbt_utils.expression_is_true:
+          expression: "n_promo_start + n_promo_end <= n_compared"
+
+  - name: mart_promo_episode
+    description: "Mỗi đợt khuyến mãi của một sản phẩm: ngày bắt đầu, lần cuối còn giảm, số ngày kéo dài, cờ bị cắt đầu (có từ trước khi theo dõi) / cắt cuối (còn đang giảm)."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [product_key, promo_start_date]
+      - dbt_utils.expression_is_true:
+          expression: "promo_start_date <= last_discount_date and duration_days >= n_snapshots"
+      - dbt_utils.expression_is_true:
+          expression: "not (is_complete and (started_before_tracking or is_ongoing))"
+    columns:
+      - name: end_seen_date
+        tests:
+          - not_null:
+              config:
+                where: "not is_ongoing"
+
   - name: mart_fnb_menu
     description: "Menu các chuỗi F&B (Lotteria, Domino's) theo ngày: combo, khẩu phần, giá mỗi người, biến động giá."
     tests:

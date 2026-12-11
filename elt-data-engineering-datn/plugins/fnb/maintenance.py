@@ -6,6 +6,8 @@ lưới). Quy tắc:
   - lượt "rỗng" (không nạp được gì: dbt_seed không chạy thành công) và đã THÀNH CÔNG, cũ hơn `empty_days` ngày -> xóa
   - lượt rỗng bị LỖI: giữ `failed_days` ngày để còn xem nguyên nhân, sau đó xóa
   - lượt có nạp dữ liệu: không bao giờ xóa; lượt đang chạy / đang chờ: không đụng tới
+  - lượt THEO LỊCH mới nhất: luôn giữ. Scheduler tính lượt kế tiếp từ lượt theo lịch cuối cùng; xóa nó thì
+    (catchup=False) scheduler tạo lại và chạy ngay khung giờ đó.
 Chạy tay (xem trước, không xóa):  cd /opt/airflow/plugins && python -m fnb.maintenance
 """
 
@@ -23,13 +25,20 @@ def cleanup_runs(dag_id: str = "crawl_fnb", loaded_task: str = "dbt_seed", empty
     from airflow.utils import timezone
     from airflow.utils.session import create_session
     from airflow.utils.state import DagRunState
+    from airflow.utils.types import DagRunType
 
     now = timezone.utcnow()
     result = {"kept_loaded": 0, "deleted_empty": 0, "deleted_failed": 0, "kept_recent": 0}
     with create_session() as s:
         runs = s.query(DagRun).filter(DagRun.dag_id == dag_id,
                                       DagRun.state.in_([DagRunState.SUCCESS, DagRunState.FAILED])).all()
+        latest_scheduled = (s.query(DagRun.run_id).filter(DagRun.dag_id == dag_id,
+                                                          DagRun.run_type == DagRunType.SCHEDULED)
+                            .order_by(DagRun.execution_date.desc()).limit(1).scalar())
         for r in runs:
+            if r.run_id == latest_scheduled:
+                result["kept_recent"] += 1
+                continue
             loaded = s.query(TaskInstance).filter(TaskInstance.dag_id == dag_id, TaskInstance.run_id == r.run_id,
                                                   TaskInstance.task_id == loaded_task,
                                                   TaskInstance.state == "success").count() if loaded_task else 0
