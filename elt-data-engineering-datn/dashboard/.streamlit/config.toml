@@ -1,138 +1,97 @@
 [server]
 headless = true
 runOnSave = true          # sửa code trong ./dashboard (đã mount vào container) -> tự tải lại
+enableStaticServing = true  # ./static (logo thương hiệu, logo trường) -> /app/static/...
 
 [browser]
 gatherUsageStats = false  # không gửi thống kê sử dụng ra ngoài
 
 # ---------------------------------------------------------------------------
-# Theme: "warm-editorial" (mẫu theme đi kèm Streamlit 1.68) – nền kem, tiêu đề chữ có chân.
-# Chỉnh duy nhất: sắp lại thứ tự chartCategoricalColors (cùng 8 màu của theme) để màu theo website cố định
-#   Bách Hóa Xanh = xanh ngọc · Lotte Mart = đỏ gạch · Co.op Online = xanh dương · Kingfoodmart = hồng sẫm
-#   · Lotteria = chàm. Đã chạy kiểm tra mù màu (cặp liền kề) cho nền sáng và nền tối.
+# Hai giao diện, người dùng tự chọn ở menu ⋮ > Settings (mặc định theo hệ điều hành, lần đầu là sáng):
+#   light – nhận diện Văn Lang trên nền kem: nền #F6EFE4, thẻ trắng ngà, đỏ VLU #D82231 cho nhận diện / nút chính.
+#   dark  – "neon tiết chế": nền xanh đen, điểm nhấn hồng #FF4FA3, không phát sáng, không gradient.
+# Quy tắc màu / chữ / từ ngữ đầy đủ ở đầu ui.py (token màu cho HTML và biểu đồ cũng ở đó).
+# chartCategoricalColors = màu lấy từ logo từng thương hiệu (bản tối: sáng hơn để đọc được trên nền tối).
+# chartSequentialColors = thang kem -> xanh lam cho mức độ – không trùng màu thương hiệu.
 # ---------------------------------------------------------------------------
 
 [theme]
-font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap"
-headingFont = "'Fraunces':https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..800&display=swap"
-codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100..800&display=swap"
+font = "'Be Vietnam Pro':https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
+headingFont = "'Be Vietnam Pro':https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400..700&display=swap"
 baseFontSize = 14
 baseFontWeight = 400
 codeFontSize = "13px"
-headingFontSizes = ["34px", "22px", "17px", "15px", "14px", "12px"]
-headingFontWeights = [600, 600, 600, 600, 600, 600]
-metricValueFontSize = "1.85rem"
-metricValueFontWeight = 600
-baseRadius = "large"
-buttonRadius = "full"
+headingFontSizes = ["26px", "18px", "15px", "14px", "13px", "12px"]
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+metricValueFontSize = "1.9rem"
+metricValueFontWeight = 700
+baseRadius = "12px"
+buttonRadius = "8px"
 showWidgetBorder = true
-showSidebarBorder = false
+showSidebarBorder = true
 linkUnderline = false
-paddingTop = "1rem"
+paddingTop = "0.6rem"
 paddingBottom = "3rem"
 
 [theme.sidebar]
-paddingTop = "1rem"
+paddingTop = "0.8rem"
 paddingBottom = "1.5rem"
 
 [theme.light]
-primaryColor = "#C2410C"
-backgroundColor = "#FBF9F4"
-secondaryBackgroundColor = "#F2EDE3"
-codeBackgroundColor = "#F2EDE3"
-textColor = "#1F1A14"
-linkColor = "#B23C0B"
-borderColor = "#E5DDCF"
-codeTextColor = "#4A4036"
-blueColor = "#0369A1"
-greenColor = "#3F7D20"
+primaryColor = "#D82231"
+backgroundColor = "#F6EFE4"
+secondaryBackgroundColor = "#EEE4D5"
+codeBackgroundColor = "#F3ECE1"
+textColor = "#2B2420"
+linkColor = "#B01B28"
+borderColor = "#E8DDCC"
+codeTextColor = "#4A4038"
+blueColor = "#3A7CA5"
+greenColor = "#4D8A3A"
 yellowColor = "#B7791F"
-orangeColor = "#C2410C"
-redColor = "#B91C1C"
-violetColor = "#7C3AED"
-grayColor = "#7A7268"
-chartCategoricalColors = [
-    "#008A7B",
-    "#C2410C",
-    "#0369A1",
-    "#BE185D",
-    "#5B5BD6",
-    "#B7791F",
-    "#7C3AED",
-    "#4D8A0C",
-]
-chartSequentialColors = [
-    "#FBEEE4",
-    "#F7DCC8",
-    "#F0C2A1",
-    "#E7A377",
-    "#DC8350",
-    "#CF6532",
-    "#C2410C",
-    "#A13509",
-    "#802A07",
-    "#5F1F05",
-]
-dataframeBorderColor = "#E5DDCF"
-dataframeHeaderBackgroundColor = "#F5F0E7"
-dataframeHeaderTextColor = "#5E554A"
-
-[theme.dark]
-primaryColor = "#C8501E"
-backgroundColor = "#15130F"
-secondaryBackgroundColor = "#211D18"
-codeBackgroundColor = "#211D18"
-textColor = "#EEE8DE"
-linkColor = "#F0956A"
-borderColor = "#342E26"
-codeTextColor = "#D6CDBF"
-blueColor = "#3A9BDA"
-greenColor = "#7DB45A"
-yellowColor = "#D9A53A"
-orangeColor = "#E0703A"
-redColor = "#EF6A5A"
-violetColor = "#A58BF0"
-grayColor = "#948B80"
-chartCategoricalColors = [
-    "#1E9E93",
-    "#E0703A",
-    "#3A9BDA",
-    "#E0558F",
-    "#7B76EE",
-    "#C08A1C",
-    "#9273E6",
-    "#6A9E2E",
-]
-chartSequentialColors = [
-    "#2A1A12",
-    "#3A2014",
-    "#4C2716",
-    "#612F18",
-    "#78391B",
-    "#91441F",
-    "#AD5226",
-    "#C9663A",
-    "#E08A5F",
-    "#F2B48F",
-]
-dataframeBorderColor = "#342E26"
-dataframeHeaderBackgroundColor = "#1B1814"
-dataframeHeaderTextColor = "#B3A99B"
+orangeColor = "#E07A3F"
+redColor = "#D82231"
+violetColor = "#7C5CB8"
+grayColor = "#8A7F74"
+chartCategoricalColors = ["#00793F", "#A82418", "#0B1EA0", "#F07A14", "#E30613", "#E0002F", "#0078AE", "#F57523"]
+chartSequentialColors = ["#F6EFE4", "#EAEDE9", "#D6E4EA", "#C0D8E3", "#A5C8D8", "#86B3CA", "#6A9DBB", "#4E8CAB", "#357593", "#235F7D"]
+dataframeBorderColor = "#E8DDCC"
+dataframeHeaderBackgroundColor = "#F3ECE1"
+dataframeHeaderTextColor = "#6B6056"
 
 [theme.light.sidebar]
-backgroundColor = "#F4EFE6"
-secondaryBackgroundColor = "#EAE3D6"
-codeBackgroundColor = "#EAE3D6"
-textColor = "#1F1A14"
-borderColor = "#E0D7C7"
-primaryColor = "#C2410C"
-linkColor = "#B23C0B"
+backgroundColor = "#FBF6EE"
+secondaryBackgroundColor = "#F1E8DA"
+textColor = "#2B2420"
+borderColor = "#E8DDCC"
+primaryColor = "#D82231"
+
+[theme.dark]
+primaryColor = "#FF4FA3"
+backgroundColor = "#0F0D1A"
+secondaryBackgroundColor = "#1E1A33"
+codeBackgroundColor = "#1E1A33"
+textColor = "#E6E3F5"
+linkColor = "#FF7BBD"
+borderColor = "#2E2948"
+codeTextColor = "#D6D1EE"
+blueColor = "#60A5FA"
+greenColor = "#34D399"
+yellowColor = "#FBBF24"
+orangeColor = "#FB923C"
+redColor = "#FF5A5F"
+violetColor = "#B49CFF"
+grayColor = "#938DB3"
+chartCategoricalColors = ["#34B56F", "#E0604E", "#6E7DF5", "#F79A45", "#FF5A5F", "#FF5C85", "#38AEE6", "#FF9A5C"]
+chartSequentialColors = ["#1A1730", "#1E1A33", "#2C2750", "#3A3460", "#524B7B", "#6A6396", "#8881B3", "#A7A1CF", "#C6C1E3", "#E6E3F7"]
+dataframeBorderColor = "#2E2948"
+dataframeHeaderBackgroundColor = "#17142A"
+dataframeHeaderTextColor = "#B9B3D6"
 
 [theme.dark.sidebar]
-backgroundColor = "#1A1713"
-secondaryBackgroundColor = "#26211B"
-codeBackgroundColor = "#26211B"
-textColor = "#EEE8DE"
-borderColor = "#342E26"
-primaryColor = "#C8501E"
-linkColor = "#F0956A"
+backgroundColor = "#0B0914"
+secondaryBackgroundColor = "#17142A"
+textColor = "#E6E3F5"
+borderColor = "#2E2948"
+primaryColor = "#FF4FA3"

@@ -55,23 +55,39 @@ def pick_snapshot(key: str, label: str = "Dữ liệu"):
 
 
 SUPERMARKETS = ["Bách Hóa Xanh", "Lotte Mart", "Co.op Online", "Kingfoodmart", "Siêu thị GO!"]
+SHORT_NAME = {"Bách Hóa Xanh": "BHX", "Lotte Mart": "Lotte", "Co.op Online": "Co.op", "Kingfoodmart": "Kingfood",
+              "Siêu thị GO!": "GO!"}
+
+
+# Trang nào dùng bộ lọc nào (tiêu đề trang ở st.navigation). Ngày chọn ở LỊCH DỮ LIỆU (khung phải, panel.py) – nơi
+# chọn ngày duy nhất; siêu thị chọn ở thanh bên trái. Trang không dùng bộ lọc thì không hiện bộ lọc đó.
+DATE_PAGES = {"Tổng quan", "Phân tích từng siêu thị", "So sánh siêu thị", "Khuyến mãi"}
+SITE_PAGES = {"Tổng quan", "So sánh siêu thị", "Khuyến mãi"}
+
+
+def _keep_sites() -> None:
+    st.session_state["g_sites"] = list(st.session_state.get("g_sites_w") or [])
 
 
 def global_filters() -> None:
-    """Bộ lọc chung ở thanh bên (vẽ ở streamlit_app.py nên luôn hiện -> giữ nguyên khi chuyển trang):
-    ngày dữ liệu và các siêu thị. Các trang đọc qua selected_snapshot() / selected_sites()."""
-    st.markdown("**:material/filter_alt: Bộ lọc chung**")
-    options = [LATEST] + snapshot_dates()
-    if st.session_state.get("g_date") not in options:      # ngày đã chọn không còn (dữ liệu mới) -> về mặc định
-        st.session_state["g_date"] = LATEST
-    st.selectbox("Dữ liệu", options, key="g_date",
-                 format_func=lambda x: x if x == LATEST else x.strftime("%d/%m/%Y"))
-    st.pills("Siêu thị", SUPERMARKETS, selection_mode="multi", default=SUPERMARKETS, key="g_sites",
-             help="Áp dụng cho các trang so sánh, khuyến mãi, tổng quan. Bỏ chọn hết = tất cả.")
+    """Bộ lọc siêu thị ở thanh bên (chỉ hiện ở SITE_PAGES). Giá trị lưu ở g_sites (khóa thường, không phải khóa
+    widget) để giữ nguyên khi qua trang không có bộ lọc. Các trang đọc qua selected_sites()."""
+    from ui import SITE_CODE
+
+    st.markdown("**:material/filter_alt: Lọc siêu thị**")
+    # chip gọn: logo + tên ngắn (thay vì tên đầy đủ chiếm 3 dòng)
+    st.pills("Siêu thị", SUPERMARKETS, selection_mode="multi", key="g_sites_w", on_change=_keep_sites,
+             default=st.session_state.get("g_sites", SUPERMARKETS), label_visibility="collapsed",
+             format_func=lambda s: f"![{s}](app/static/logos/marks/{SITE_CODE[s]}.png) {SHORT_NAME.get(s, s)}",
+             help="Áp dụng cho trang này. Bỏ chọn hết = tất cả. BHX = Bách Hóa Xanh, Kingfood = Kingfoodmart.")
+    st.caption("Ngày dữ liệu: chọn ở lịch bên phải.")
 
 
 def selected_snapshot():
-    return st.session_state.get("g_date", LATEST)
+    d = st.session_state.get("g_date", LATEST)
+    if d != LATEST and d not in snapshot_dates():           # ngày đã chọn không còn dữ liệu -> về mặc định
+        st.session_state["g_date"] = d = LATEST
+    return d
 
 
 def selected_sites(present: list[str]) -> list[str]:

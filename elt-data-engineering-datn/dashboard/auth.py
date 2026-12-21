@@ -20,24 +20,48 @@ import secrets
 import sys
 import time
 
-# vai trò -> (tên hiển thị, mô tả công việc)
+# Phân quyền theo vai trò (RBAC), nguyên tắc QUYỀN TỐI THIỂU: mỗi vai trò ứng với một nhóm chức danh trong doanh
+# nghiệp bán lẻ / F&B và chỉ thấy các trang phục vụ công việc đó.
+# vai trò -> (tên hiển thị, chức danh / bộ phận, dùng dashboard để làm gì)
 ROLES = {
-    "admin":     ("Quản trị hệ thống", "Vận hành hệ thống dữ liệu: xem mọi trang, chất lượng pipeline, danh sách tài khoản"),
-    "quan_ly":   ("Ban quản lý", "Nắm toàn cảnh thị trường để ra quyết định: mọi trang phân tích"),
-    "dinh_gia":  ("Định giá & thu mua", "Đặt giá bán, đàm phán nhập hàng: so sánh giá, cùng sản phẩm, khuyến mãi, biến động, nhịp độ giá"),
-    "marketing": ("Marketing", "Lên chương trình khuyến mãi: khuyến mãi, biến động và nhịp độ giá, menu F&B"),
-    "fnb":       ("Kinh doanh F&B", "Định giá món, combo của chuỗi F&B: menu F&B"),
-    "viewer":    ("Khách (demo)", "Xem thử: tổng quan và so sánh giá"),
+    "admin":     ("Quản trị hệ thống", "Data Engineer (team Data, IT)",
+                  "Vận hành hệ thống dữ liệu: mọi trang; DUY NHẤT được giám sát vận hành và quản lý tài khoản"),
+    "lanh_dao":  ("Ban lãnh đạo", "Giám đốc, trưởng bộ phận",
+                  "Ra quyết định: xem mọi trang phân tích; không xuất Excel (cần file thì yêu cầu DA)"),
+    "da":        ("Phân tích dữ liệu (DA/BI)", "Data Analyst, BI Developer",
+                  "Phân tích sâu, làm báo cáo: mọi trang phân tích, xuất Excel; độ mới của dữ liệu xem ở chuông thông "
+                  "báo và khung lịch (chi tiết vận hành do DE nắm)"),
+    "ba":        ("Phân tích nghiệp vụ (BA)", "Business Analyst",
+                  "Chuyển câu hỏi nghiệp vụ thành yêu cầu phân tích: mọi trang phân tích, xuất Excel"),
+    "dinh_gia":  ("Định giá & thu mua", "Pricing, Category Manager, Purchasing",
+                  "Đặt giá bán, đàm phán nhập hàng: từng siêu thị, so sánh siêu thị, so giá cùng mặt hàng, khuyến mãi, "
+                  "biến động giá"),
+    "marketing": ("Marketing", "Trade / Digital Marketing",
+                  "Lên chương trình khuyến mãi: từng siêu thị, khuyến mãi, biến động và nhịp độ giá, menu F&B"),
+    "sales":     ("Kinh doanh (Sales)", "Sales, quản lý cửa hàng",
+                  "Tra cứu giá đối thủ tại điểm bán: từng siêu thị, so giá cùng mặt hàng, khuyến mãi (chỉ xem)"),
+    "tai_chinh": ("Tài chính – kế toán", "Kế toán quản trị, kiểm soát chi phí",
+                  "Theo dõi mặt bằng giá, lạm phát giá đầu vào: so sánh siêu thị, so giá cùng mặt hàng, biến động giá"),
+    "fnb":       ("Kinh doanh F&B", "Vận hành chuỗi F&B",
+                  "Định giá món, combo của chuỗi F&B: tổng quan, menu F&B"),
+    "viewer":    ("Khách (demo)", "Người xem thử",
+                  "Xem thử: giới thiệu, tổng quan, từng siêu thị (chỉ xem)"),
 }
+ALL = set(ROLES)
+# Nguyên tắc (team Data): tách nhiệm vụ – chỉ DE (admin) thấy vận hành và tài khoản; quyền tối thiểu theo công việc;
+# quyền XEM tách khỏi quyền XUẤT (EXPORT_ROLES). Dữ liệu là giá công khai nên rủi ro chính là thông tin vận hành,
+# tài khoản và xuất dữ liệu hàng loạt.
+ANALYSTS = {"admin", "lanh_dao", "da", "ba"}          # xem mọi trang phân tích
 # trang -> các vai trò được xem (khóa trang = tên tệp trong app_pages/)
 PAGE_ROLES = {
-    "tong_quan":     {"admin", "quan_ly", "dinh_gia", "marketing", "fnb", "viewer"},
-    "so_sanh":       {"admin", "quan_ly", "dinh_gia", "viewer"},
-    "cung_san_pham": {"admin", "quan_ly", "dinh_gia", "viewer"},
-    "khuyen_mai":    {"admin", "quan_ly", "dinh_gia", "marketing"},
-    "bien_dong_gia": {"admin", "quan_ly", "dinh_gia", "marketing"},
-    "nhip_do_gia":   {"admin", "quan_ly", "dinh_gia", "marketing"},
-    "menu_fnb":      {"admin", "quan_ly", "marketing", "fnb"},
+    "gioi_thieu":    ALL,
+    "tong_quan":     ALL,
+    "thuong_hieu":   ANALYSTS | {"dinh_gia", "marketing", "sales", "viewer"},
+    "so_sanh":       ANALYSTS | {"dinh_gia", "tai_chinh"},
+    "cung_san_pham": ANALYSTS | {"dinh_gia", "sales", "tai_chinh"},
+    "khuyen_mai":    ANALYSTS | {"dinh_gia", "marketing", "sales"},
+    "bien_dong_gia": ANALYSTS | {"dinh_gia", "marketing", "tai_chinh"},
+    "menu_fnb":      ANALYSTS | {"marketing", "fnb"},
     "chat_luong":    {"admin"},
     "phan_quyen":    {"admin"},
 }
@@ -47,8 +71,9 @@ def can_view(role: str, page: str) -> bool:
     return role in PAGE_ROLES.get(page, set())
 
 
-# Xuất Excel: mọi bộ phận nội bộ; tài khoản khách (demo) chỉ được xem, không tải dữ liệu về
-EXPORT_ROLES = {"admin", "quan_ly", "dinh_gia", "marketing", "fnb"}
+# Xuất Excel: chỉ vai trò cần xử lý số liệu tiếp; Lãnh đạo (yêu cầu qua DA), Sales (đông người, tra cứu tại điểm bán)
+# và Khách chỉ xem
+EXPORT_ROLES = ALL - {"lanh_dao", "sales", "viewer"}
 
 
 def can_export(auth: dict | None) -> bool:
@@ -97,42 +122,83 @@ def require_login():
     if auth and auth["user"] in users:
         return auth
 
-    _, mid, _ = st.columns([1, 1.2, 1])
-    with mid:
-        st.markdown("<div style='height:8vh'></div>", unsafe_allow_html=True)
-        st.title(":material/shopping_basket: Giá thực phẩm & đồ uống")
-        st.caption("Dashboard của hệ thống ELT theo dõi giá trên kênh TMĐT. Vui lòng đăng nhập.")
-        with st.form("login", border=True):
-            name = st.text_input("Tên đăng nhập", autocomplete="username")
-            pw = st.text_input("Mật khẩu", type="password", autocomplete="current-password")
-            ok = st.form_submit_button("Đăng nhập", type="primary", width="stretch")
-        if ok:
-            u = users.get((name or "").strip().lower())
-            if u and verify_password(pw or "", u["hash"]):
-                st.session_state["auth"] = {"user": name.strip().lower(), "role": u["role"]}
-                st.session_state.pop("login_fail", None)
-                st.rerun()
-            # chậm dần sau mỗi lần sai để hạn chế dò mật khẩu
-            fails = st.session_state.get("login_fail", 0) + 1
-            st.session_state["login_fail"] = fails
-            time.sleep(min(2 ** (fails - 1), 8))
-            st.error("Sai tên đăng nhập hoặc mật khẩu.", icon=":material/lock:")
+    _login_css()
+    with st.container(key="lg_wrap"):
+        left, right = st.columns([1.1, 1], gap="small")
+        with left, st.container(key="lg_left"):
+            st.html("""<div class='lgl'>
+              <div class='brand'><img src='app/static/logos/vlu.png' alt=''><span>ĐỒ ÁN TỐT NGHIỆP<br>
+                TRƯỜNG ĐẠI HỌC VĂN LANG</span></div>
+              <div class='tag'>Hệ thống ELT phân tích<br><em>dữ liệu giá thương mại điện tử</em></div></div>""")
+        with right, st.container(key="lg_card"):
+            st.html("<h1 class='lg-h'>Đăng nhập</h1>")
+            with st.form("login", border=False):
+                name = st.text_input("Tên đăng nhập", autocomplete="username", placeholder="Nhập tên đăng nhập")
+                pw = st.text_input("Mật khẩu", type="password", autocomplete="current-password",
+                                   placeholder="Nhập mật khẩu")
+                ok = st.form_submit_button("Đăng nhập", width="stretch")
+            err = st.empty()
+    if ok:
+        u = users.get((name or "").strip().lower())
+        if u and verify_password(pw or "", u["hash"]):
+            st.session_state["auth"] = {"user": name.strip().lower(), "role": u["role"]}
+            st.session_state.pop("login_fail", None)
+            st.rerun()
+        # chậm dần sau mỗi lần sai để hạn chế dò mật khẩu
+        fails = st.session_state.get("login_fail", 0) + 1
+        st.session_state["login_fail"] = fails
+        time.sleep(min(2 ** (fails - 1), 8))
+        err.error("Sai tên đăng nhập hoặc mật khẩu.", icon=":material/lock:")
     st.stop()
 
 
-def account_box(auth: dict) -> None:
-    """Thông tin tài khoản + nút đăng xuất ở thanh bên."""
+def _login_css() -> None:
+    """Màn đăng nhập chia đôi: trái = ảnh lối đi siêu thị (Pexels) + khẩu hiệu lớn; phải = khối nâu đậm chứa biểu mẫu.
+    Cỡ chữ: nhãn 13,5px, ô nhập 16px (không bị iOS phóng to), tiêu đề 32px; dưới 900px ẩn nửa trái."""
     import streamlit as st
 
-    if auth["user"] is None:
-        st.caption(":material/lock_open: Chưa bật đăng nhập (chưa khai báo DASHBOARD_USERS).")
-        return
-    c1, c2 = st.columns([3, 2], vertical_alignment="center")
-    c1.markdown(f":material/account_circle: **{auth['user']}**  \n:gray[{ROLES[auth['role']][0]}]")
-    if c2.button("Đăng xuất", icon=":material/logout:", width="stretch"):
-        for k in ("auth", "login_fail"):
-            st.session_state.pop(k, None)
-        st.rerun()
+    st.html("""<style>
+[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],[data-testid="stExpandSidebarButton"],
+[data-testid="stHeader"]{display:none!important}
+.stApp{background:radial-gradient(120% 90% at 20% 10%,#F6EFE4,#E3D3BF)}
+[data-testid="stMainBlockContainer"]{max-width:1160px!important;padding-top:6vh!important}
+.st-key-lg_wrap [data-testid="stHorizontalBlock"]{gap:0!important;border-radius:30px;overflow:hidden;
+  box-shadow:0 40px 90px rgba(60,35,20,.30);align-items:stretch}
+.st-key-lg_wrap [data-testid="stColumn"]{display:flex}
+.st-key-lg_left,.st-key-lg_card{width:100%;min-height:640px}
+/* trái: ảnh lối đi siêu thị (Pexels) + lớp chuyển màu + khẩu hiệu lớn */
+.st-key-lg_left{padding:0!important;background:#3A2418 url('app/static/login_aisle.jpg') center 30%/cover}
+.lgl{position:relative;height:640px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(35,27,23,.55) 0%,rgba(35,27,23,0) 26%,rgba(35,27,23,.15) 48%,rgba(35,27,23,.92) 100%)}
+.lgl .brand{position:absolute;left:36px;top:32px;display:flex;align-items:center;gap:10px}
+.lgl .brand img{height:42px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.3))}
+.lgl .brand span{font-size:11.5px;font-weight:700;letter-spacing:.12em;color:#FFF3E6;line-height:1.45}
+.lgl .tag{position:absolute;left:36px;right:36px;bottom:44px;font-size:38px;font-weight:800;line-height:1.15;
+  letter-spacing:-.02em;color:#FFF8F0;text-wrap:balance}
+.lgl .tag em{font-style:normal;color:#FF8A70}
+/* phải: khối nâu đậm chứa biểu mẫu */
+.st-key-lg_card{background:#231B17;padding:64px 56px 40px!important;justify-content:center;gap:4px}
+.lg-h{font-size:32px!important;font-weight:700!important;color:#F6EFE4!important;margin:0 0 22px!important;padding:0!important;
+  letter-spacing:-.02em;text-align:center}
+.st-key-lg_card [data-testid="stForm"]{padding:0;border:none}
+.st-key-lg_card [data-testid="stWidgetLabel"] p{font-size:13.5px!important;font-weight:500;color:#CDBFB1!important}
+.st-key-lg_card [data-testid="stTextInputRootElement"],.st-key-lg_card [data-baseweb="input"]{border-radius:12px!important;
+  background:transparent!important;border:1px solid #5B4A3F!important;height:50px!important;min-height:50px}
+.st-key-lg_card [data-testid="stTextInputRootElement"] *{background:transparent!important}
+.st-key-lg_card input{font-size:16px!important;color:#F6EFE4!important;-webkit-text-fill-color:#F6EFE4;height:48px!important;
+  caret-color:#F6EFE4}
+.st-key-lg_card input::placeholder{color:#7D6C60!important;-webkit-text-fill-color:#7D6C60}
+.st-key-lg_card input:-webkit-autofill{-webkit-box-shadow:0 0 0 40px #231B17 inset!important}
+.st-key-lg_card [data-testid="stTextInputRootElement"]:focus-within{border-color:#E0A27A!important;
+  box-shadow:0 0 0 3px rgba(224,162,122,.18)}
+.st-key-lg_card [data-testid="stTextInputRootElement"] button{color:#B8A898!important}
+.st-key-lg_card [data-testid="stFormSubmitButton"] button{border-radius:12px;min-height:52px;background:#D82231;color:#fff;
+  border:none;margin-top:14px;transition:background .2s,transform .2s}
+.st-key-lg_card [data-testid="stFormSubmitButton"] button p{font-size:16px!important;font-weight:600}
+.st-key-lg_card [data-testid="stFormSubmitButton"] button:hover{background:#B81B29;transform:translateY(-1px)}
+[data-testid="InputInstructions"]{display:none!important}
+@media (max-width:900px){.st-key-lg_left{display:none}.st-key-lg_card{min-height:auto}}
+</style>""")
 
 
 if __name__ == "__main__":
