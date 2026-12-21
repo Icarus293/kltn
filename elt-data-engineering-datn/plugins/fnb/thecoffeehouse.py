@@ -16,7 +16,7 @@ import unicodedata
 
 from bs4 import BeautifulSoup
 
-from fnb.base import Browser, ParseResult, ProductRecord, discount_pct
+from fnb.base import Browser, ParseResult, ProductRecord, discount_pct, image_url
 
 SITE = "thecoffeehouse"
 ORIGIN = "https://thecoffeehouse.com"
@@ -73,7 +73,7 @@ def parse(html: str, category: str, slug: str) -> ParseResult:
                 list_price=list_price,
                 discount_pct=discount_pct(price, list_price),
                 group_name=group,
-                payload={"groups": [group] if group else []},
+                payload={"groups": [group] if group else [], "image": image_url(card, ORIGIN, max_up=1)},
             )
     # nhóm chính = nhóm đầu tiên không phải nhóm quảng bá ("Món Mới Phải Thử")
     for r in records.values():

@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from fnb.base import Browser, ParseResult, ProductRecord, discount_pct, parse_money
+from fnb.base import Browser, ParseResult, ProductRecord, discount_pct, image_url, parse_money
 
 SITE = "bachhoaxanh"
 ORIGIN = "https://www.bachhoaxanh.com"
@@ -85,6 +85,6 @@ def parse(html: str, category: str, slug: str) -> ParseResult:
             unit_text=unit_el.get_text(strip=True) if unit_el else None,
             unit_price_text=m_unit_price.group(1).replace(" ", "") if m_unit_price else None,
             promo_text=" | ".join(promos) or None,
-            payload={"card_text": text[:600], "promo_text": promos},
+            payload={"card_text": text[:600], "promo_text": promos, "image": image_url(card, ORIGIN, max_up=2)},
         )
     return ParseResult(SITE, category, list(records.values()), offer_count=None)

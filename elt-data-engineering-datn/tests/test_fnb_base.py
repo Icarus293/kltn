@@ -18,7 +18,8 @@ from unittest import mock  # noqa: E402
 import requests  # noqa: E402
 
 from fnb.base import (NetworkUnavailable, RobotsRules, RobotsUnavailable, discount_pct,  # noqa: E402
-                      is_network_error, is_partial, is_temporary_error, load_robots, parse_money)
+                      image_url, is_network_error, is_no_products_error, is_partial, is_temporary_error,
+                      load_robots, parse_money)
 
 
 class TestParseMoney(unittest.TestCase):
@@ -211,6 +212,125 @@ class TestNetworkErrors(unittest.TestCase):
         self.assertTrue(is_temporary_error("RobotsUnavailable: không tải được robots.txt"))
         self.assertFalse(is_temporary_error("RuntimeError: cào lỗi: DisallowedByRobots: https://..."))
         self.assertFalse(is_temporary_error(None))
+
+
+class _PageDriver:
+    """Trang giả cho Browser.open: `cards` = số thẻ quen (CARD), `links` = các href sản phẩm trên trang."""
+
+    def __init__(self, cards=0, links=()):
+        self.cards, self.links = cards, list(links)
+
+    def get(self, url):
+        pass
+
+    def refresh(self):
+        pass
+
+    def find_elements(self, by, css):
+        if css == "CARD":
+            return ["thẻ"] * self.cards
+        if css == "LINK":
+            return self.links
+        return []
+
+    def execute_script(self, script, *args):
+        if "new Set" in script:
+            return len(set(self.links))
+        if "querySelectorAll" in script:
+            return self.cards if args[0] == "CARD" else 0
+
+
+class TestLayoutFallback(unittest.TestCase):
+    """16/12/2026 Lotte Mart đổi giao diện: thẻ quen biến mất nhưng link sản phẩm vẫn còn (bước A),
+    và lỗi "không thấy sản phẩm" được nhận ra để dừng sớm website (bước B)."""
+
+    def setUp(self):
+        from fnb import base
+        self.base = base
+        self.browser = base.Browser.__new__(base.Browser)   # không mở Chrome thật
+        self.browser.host, self.browser.origin = "shop.vn", "https://shop.vn"
+        self.browser.robots = RobotsRules(None, allow_all=True)
+        self.browser._last_open, self.browser.link_css, self.browser.fallback = 0.0, "LINK", False
+        patcher = mock.patch.object(base.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_quen_con_thi_khong_du_phong(self):
+        self.browser.driver = _PageDriver(cards=5, links=["/p/1", "/p/2"])
+        self.browser.open("https://shop.vn/c/1", "CARD")
+        self.assertFalse(self.browser.fallback)
+        self.assertEqual(self.browser.count("CARD"), 5)
+
+    def test_chi_con_link_thi_du_phong_va_dem_link_khac_nhau(self):
+        # mỗi sản phẩm 2 link (ảnh + tên) và lặp ở 2 bố cục -> vẫn đếm đúng 3 sản phẩm
+        self.browser.driver = _PageDriver(cards=0, links=["/p/1", "/p/1", "/p/2", "/p/2", "/p/3", "/p/1"])
+        self.browser.open("https://shop.vn/c/1", "CARD")
+        self.assertTrue(self.browser.fallback)
+        self.assertEqual(self.browser.count("CARD"), 3)
+
+    def test_khong_co_gi_thi_loi_khong_thay_san_pham(self):
+        from selenium.common.exceptions import TimeoutException
+        self.browser.driver = _PageDriver()
+        with self.assertRaises(TimeoutException) as ctx:
+            self.browser.open("https://shop.vn/c/1", "CARD", timeout=0.05)
+        self.assertTrue(is_no_products_error(ctx.exception))
+
+    def test_loi_mang_khong_tinh_la_doi_giao_dien(self):
+        self.assertFalse(is_no_products_error(Exception("không thấy sản phẩm – net::ERR_NAME_NOT_RESOLVED")))
+        self.assertFalse(is_no_products_error(Exception("script timeout")))
+
+
+LOTTE_CARD = """
+<article><div class="product-card-body">
+  <a title="Cà rốt 500G" href="/vi-nsg/product/ca-rot-2292070000006-p63021"><img src="x.jpg"></a></div>
+  <a href="/vi-nsg/product/ca-rot-2292070000006-p63021">Cà rốt 500G</a>
+  <div><div><img src="/renewal/images/star-red.svg"><span>5.0</span></div>
+       <div><img src="/renewal/images/tw-icon-messages.svg"><span>9</span></div>
+       <div><img src="/renewal/images/tw-icon-eye.svg"><span>1.819</span></div></div>
+  <del>26.950 ₫</del><span class="tw:sr-only">Giá gốc</span>
+  <span class="tw:text-price tw:text-primary-red">19.950 ₫</span><span>-26%</span>
+</article>"""
+
+
+class TestLotteParse(unittest.TestCase):
+    """Giao diện Lotte Mart từ 16/12/2026: mỗi sản phẩm có ở cả lưới máy tính lẫn danh sách điện thoại."""
+
+    def test_tach_mot_lan_du_truong(self):
+        from fnb import lottemart
+        html = (f'<p>Rau Củ 255 sản phẩm</p><div class="tw:hidden tw:md:grid">{LOTTE_CARD}</div>'
+                f'<div class="tw:flex tw:md:hidden">{LOTTE_CARD}</div>')
+        r = lottemart.parse(html, "rau_cu", "rau-cu-c3")
+        self.assertEqual(len(r.records), 1)
+        p = r.records[0]
+        self.assertEqual((p.product_id, p.product_name), ("p63021", "Cà rốt 500G"))
+        self.assertEqual((p.price, p.list_price, p.discount_pct), (19950, 26950, 26.0))
+        self.assertEqual((p.rating, p.rating_count, p.view_count), (5.0, 9, 1819))
+        self.assertEqual(r.offer_count, 255)
+
+
+class TestImageUrl(unittest.TestCase):
+    """Link ảnh sản phẩm: bỏ ảnh giữ chỗ / biểu tượng, đổi đường dẫn tương đối thành tuyệt đối."""
+
+    def _card(self, html):
+        from bs4 import BeautifulSoup
+        return BeautifulSoup(html, "lxml").div
+
+    def test_bo_anh_giu_cho_va_icon(self):
+        card = self._card('<div><img src="/renewal/images/lotte-default-thump.png"><img src="/icon/eye.svg">'
+                          '<img src="/media/catalog/product/a.jpg"></div>')
+        self.assertEqual(image_url(card, "https://www.lottemart.vn"), "https://www.lottemart.vn/media/catalog/product/a.jpg")
+
+    def test_data_src_va_khong_co_anh(self):
+        self.assertEqual(image_url(self._card('<div><img data-src="https://cdn.x/p.webp"></div>'), "https://x"),
+                         "https://cdn.x/p.webp")
+        self.assertIsNone(image_url(self._card('<div><img src="https://x/images/ui/go_place_holder_new.png"></div>'),
+                                    "https://x"))
+
+    def test_tim_o_the_cha(self):
+        soup = self._card('<div><img src="https://cdn.x/p.png"><span><b>Tên</b></span></div>')
+        inner = soup.span
+        self.assertIsNone(image_url(inner, "https://x"))
+        self.assertEqual(image_url(inner, "https://x", max_up=1), "https://cdn.x/p.png")
 
 
 if __name__ == "__main__":

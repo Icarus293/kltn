@@ -41,6 +41,9 @@ from fnb.alerts import task_failure_alert, task_success_resolve
 VN_TZ = "Asia/Ho_Chi_Minh"
 CRAWL_BUDGET = timedelta(minutes=150)  # mỗi website; execution_timeout 240 phút chừa chỗ cho danh mục đang dở
 NETWORK_RETRY_WAITS = (60, 120)        # mất mạng: chờ 1 phút, rồi 2 phút, thử lại ngay danh mục đó
+# 3 danh mục LIÊN TIẾP "không thấy sản phẩm" -> dừng website đó trong lượt + cảnh báo Telegram kèm ảnh chụp.
+# 16/12 Lotte Mart đổi giao diện: 17 danh mục x ~100 giây chờ = 30 phút vô ích, chỉ 2–3 danh mục đầu đã đủ thấy.
+FAIL_FAST = 3
 CATEGORIES_FILE = os.path.join(os.path.dirname(__file__), "..", "plugins", "fnb", "categories.yaml")
 WAREHOUSE_CONN = "postgres_warehouse"
 # dbt cài package (dbt_utils) vào /tmp -> mất khi container khởi động lại: chỉ cài khi chưa có
@@ -132,9 +135,10 @@ def crawl_fnb():
     @task(max_active_tis_per_dagrun=3, execution_timeout=timedelta(minutes=240))
     def crawl_site(target: dict, params=None, dag_run=None) -> dict:
         """Bước 1 – Extract: Selenium mở từng danh mục, tải đủ sản phẩm, lưu HTML gốc ra đĩa."""
-        from fnb.base import Browser, NetworkUnavailable, RobotsUnavailable, is_network_error
+        from fnb.alerts import alert_layout
+        from fnb.base import Browser, NetworkUnavailable, RobotsUnavailable, is_network_error, is_no_products_error
         from fnb.registry import get_site
-        from fnb.storage import RAW_DIR, save_page
+        from fnb.storage import RAW_DIR, save_debug, save_page
 
         site = target["site"]
         module = get_site(site)
@@ -155,13 +159,29 @@ def crawl_fnb():
         t_start = time.monotonic()
         if not todo:
             return {"site": site, "pages": pages}
+        run_id = dag_run.run_id if dag_run else None
+        no_products = []            # danh mục LIÊN TIẾP "không thấy sản phẩm" (B: dừng sớm)
+        fallback_cats, fallback_png = [], None   # danh mục cào ở chế độ dự phòng (A)
+        debug_dir = last_png = last_err = None
+
+        def snap(browser):
+            try:
+                return browser.driver.page_source, browser.driver.get_screenshot_as_png()
+            except Exception:
+                return None, None
+
         # chế độ demo: hiện trình duyệt và tải cả ảnh cho dễ nhìn
         with Browser(module.ORIGIN, block_images=getattr(module, "BLOCK_IMAGES", False) and not demo,
-                     headless=not demo) as browser:
+                     headless=not demo, link_css=getattr(module, "LINK_CSS", None)) as browser:
             for i, cat in enumerate(todo):
                 if time.monotonic() - t_start > CRAWL_BUDGET.total_seconds():
                     rest = [c["code"] for c in todo[i:]]
                     print(f"[HOÃN] {site}: hết ngân sách {CRAWL_BUDGET}, để lượt sau cào tiếp {rest}")
+                    break
+                if len(no_products) >= FAIL_FAST:
+                    rest = [c["code"] for c in todo[i:]]
+                    print(f"[DỪNG SỚM] {site}: {FAIL_FAST} danh mục liền không thấy sản phẩm {no_products} -> "
+                          f"website có thể đã đổi giao diện / đang lỗi; để lượt sau thử lại {rest}")
                     break
                 started = pendulum.now(VN_TZ)
                 t0 = time.monotonic()
@@ -172,8 +192,15 @@ def crawl_fnb():
                     try:
                         html, stats = module.crawl(browser, cat["slug"])
                         entry.update(stats, seconds=round(time.monotonic() - t0, 1))
+                        if browser.fallback:
+                            entry["fallback"] = True   # parse_load_site ghi rõ lý do nếu không tách được
+                            fallback_cats.append(cat["code"])
+                            if fallback_png is None:
+                                fallback_png = snap(browser)[1]
                         entry["file"] = save_page(site, cat["code"], started.date(), html, entry)
-                        print(f"[OK] {site}/{cat['code']}: {stats} trong {entry['seconds']}s")
+                        no_products = []
+                        print(f"[OK{' – DỰ PHÒNG' if browser.fallback else ''}] {site}/{cat['code']}: {stats} "
+                              f"trong {entry['seconds']}s")
                         break
                     except Exception as exc:  # lỗi một danh mục không chặn danh mục khác
                         if is_network_error(exc) and wait is not None:
@@ -185,8 +212,21 @@ def crawl_fnb():
                             err = f"NetworkUnavailable: {err}"   # đánh dấu lỗi tạm thời -> lượt sau thu thập bù
                         entry.update(seconds=round(time.monotonic() - t0, 1), error=err[:1000])
                         print(f"[LỖI] {site}/{cat['code']}: {entry['error']}")
+                        if is_no_products_error(exc):
+                            html, last_png = snap(browser)
+                            debug_dir = save_debug(site, cat["code"], started.date(), html, last_png)
+                            no_products.append(cat["code"])
+                            last_err = err
+                        else:
+                            no_products = []
                         break
                 pages.append(entry)
+        if len(no_products) >= FAIL_FAST:   # dừng sớm, hoặc 3 danh mục cuối cùng đều lỗi
+            alert_layout(site, pendulum.now(VN_TZ).date(), run_id, stopped=True, categories=no_products,
+                         error=last_err, debug_dir=debug_dir, png=last_png)
+        if fallback_cats:
+            alert_layout(site, pendulum.now(VN_TZ).date(), run_id, stopped=False, categories=fallback_cats,
+                         png=fallback_png)
         return {"site": site, "pages": pages}
 
     # all_done: một website cào lỗi (vd. trình duyệt bị đóng) không chặn việc nạp các website còn lại;
@@ -220,6 +260,9 @@ def crawl_fnb():
                     if page.get("error"):
                         raise RuntimeError(f"cào lỗi: {page['error']}")
                     result = module.parse(load_page(page["file"]), category, page["slug"])
+                    if not result.records and page.get("fallback"):
+                        raise ValueError("không tách được sản phẩm nào – website đã đổi giao diện (trang tải ở chế độ "
+                                         "dự phòng, HTML đã lưu đủ): sửa hàm parse rồi Clear parse_load_site")
                     if not result.records:
                         raise ValueError("không tách được sản phẩm nào (website đổi cấu trúc?)")
                     n = len(result.records)
@@ -361,8 +404,9 @@ def crawl_fnb():
 
     # Bước 3–4 – Transform + kiểm thử (dbt): seed bảng tra cứu -> run 3 tầng -> test -> tài liệu lineage
     dbt_seed = BashOperator(task_id="dbt_seed", bash_command=f"{DBT} seed")
-    dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run", execution_timeout=timedelta(minutes=30))
-    dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test", execution_timeout=timedelta(minutes=30))
+    # 60 phút: dbt run tăng dần 5 -> 16 phút (12–16/12, mart_product_pairs chiếm nửa), máy nặng còn chậm hơn
+    dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run", execution_timeout=timedelta(minutes=60))
+    dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test", execution_timeout=timedelta(minutes=60))
     dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate --static")
     duck = load_duckdb()
     loaded >> has_new_data() >> dbt_seed >> dbt_run >> dbt_test >> [dbt_docs, duck]

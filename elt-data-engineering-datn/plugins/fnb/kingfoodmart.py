@@ -16,11 +16,12 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from fnb.base import Browser, ParseResult, ProductRecord, discount_pct
+from fnb.base import Browser, ParseResult, ProductRecord, discount_pct, image_url
 
 SITE = "kingfoodmart"
 ORIGIN = "https://kingfoodmart.com"
 CARD_CSS = "div.product-card"
+LINK_CSS = "a[data-product-id][href]"   # dự phòng khi giao diện đổi (base.Browser.link_css)
 TOTAL = re.compile(r"Có\s*(\d[\d.,]*)\s*sản phẩm")
 VND = re.compile(r"(\d{1,3}(?:[.,]\d{3})+|\d+)\s*đ")
 
@@ -88,6 +89,7 @@ def parse(html: str, category: str, slug: str) -> ParseResult:
             group_name=sub,                          # danh mục con (từ URL), dbt dùng để xếp nhóm chuẩn
             payload={"card_text": text[:600], "sub_category": sub,
                      "promo_sold": int(m_quota.group(1).replace(".", "")) if m_quota else None,
-                     "promo_quota": int(m_quota.group(2).replace(".", "")) if m_quota else None},
+                     "promo_quota": int(m_quota.group(2).replace(".", "")) if m_quota else None,
+                     "image": image_url(card, ORIGIN)},
         )
     return ParseResult(SITE, category, list(records.values()), offer_count=_total(soup.get_text(" ")))

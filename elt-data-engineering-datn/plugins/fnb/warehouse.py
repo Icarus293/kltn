@@ -76,25 +76,40 @@ def ensure_tables(conn) -> None:
     conn.commit()
 
 
+SITE_DOWN_MIN = 3   # một lượt: website lỗi >= 3 danh mục và không danh mục nào thành công = cả website hỏng
+
+
 def categories_done(conn, snapshot_date: date, max_skips: int = 2) -> set[tuple[str, str]]:
     """(website, danh mục) không cần thu thập nữa trong ngày: đã thành công, hoặc đã bị bỏ qua
     `max_skips` lần (vd. trang trống) – để lượt chạy mỗi giờ không mở đi mở lại trang không có dữ liệu.
-    Lần bỏ qua do lỗi tạm thời (RobotsUnavailable, NetworkUnavailable – mất mạng, website lỗi tạm thời) KHÔNG được tính: lượt sau tự thử lại.
+    KHÔNG tính vào giới hạn (lượt sau tự thử lại):
+    - lỗi tạm thời (RobotsUnavailable, NetworkUnavailable – mất mạng, website lỗi tạm thời);
+    - lỗi trong lượt mà CẢ WEBSITE hỏng (>= SITE_DOWN_MIN danh mục lỗi, không danh mục nào thành công): dấu hiệu
+      website đổi giao diện / sập, không phải danh mục đó trống. 16/12 Lotte Mart đổi giao diện: 2 lượt lỗi cả 17
+      danh mục làm hết giới hạn -> sửa code xong vẫn phải cào bù bằng tay; nay sửa xong là lượt mỗi giờ tự cào lại.
     Lần nạp "thiếu" (partial) chưa tính là xong: lượt sau cào lại; thiếu `max_skips` lần thì chấp nhận
     (có thể website thật sự bớt sản phẩm)."""
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT site, category FROM raw._ingestion_log
-            WHERE snapshot_date = %s
+            WITH l AS (
+                SELECT site, category, status, partial, error,
+                       count(*) OVER w AS run_n,
+                       count(*) FILTER (WHERE status = 'success') OVER w AS run_ok
+                FROM raw._ingestion_log
+                WHERE snapshot_date = %(d)s
+                WINDOW w AS (PARTITION BY run_id, site)
+            )
+            SELECT site, category FROM l
             GROUP BY site, category
             HAVING bool_or(status = 'success' AND NOT partial)
                 OR count(*) FILTER (WHERE (status = 'success' AND partial)
                                        OR (status = 'skipped'
                                            AND coalesce(error, '') NOT LIKE '%%RobotsUnavailable%%'
-                                           AND coalesce(error, '') NOT LIKE '%%NetworkUnavailable%%')) >= %s
+                                           AND coalesce(error, '') NOT LIKE '%%NetworkUnavailable%%'
+                                           AND NOT (run_ok = 0 AND run_n >= %(down)s))) >= %(max)s
             """,
-            (snapshot_date, max_skips),
+            {"d": snapshot_date, "max": max_skips, "down": SITE_DOWN_MIN},
         )
         return {(s, c) for s, c in cur.fetchall()}
 

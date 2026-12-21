@@ -49,6 +49,16 @@ def is_temporary_error(error: str | None) -> bool:
     return any(t in (error or "") for t in TEMPORARY_ERRORS)
 
 
+# Trang mở được nhưng không thấy thẻ sản phẩm quen thuộc: website đổi giao diện, đang lỗi, chặn truy cập hoặc quá
+# chậm. Browser.open ném TimeoutException với thông điệp này -> crawl_site đếm số danh mục lỗi liên tiếp để dừng sớm.
+NO_PRODUCTS = "không thấy sản phẩm"
+LAYOUT_GRACE = 8   # giây: chỉ thấy link sản phẩm mà chưa thấy thẻ quen -> chờ thêm chút (thẻ có thể render sau link)
+
+
+def is_no_products_error(exc: BaseException) -> bool:
+    return NO_PRODUCTS in str(exc) and not is_network_error(exc)
+
+
 # Cào "thiếu": trang vẫn tải được nhưng dừng sớm (mạng chậm / máy chủ trả trang sau chậm), vd. 09/12 Co.op
 # Thực phẩm đông lạnh 320/607, Kingfoodmart Rau củ quả 393/~690. Nhận biết bằng lịch sử của chính danh mục đó.
 PARTIAL_RATIO = 0.8        # < 80% trung vị 7 ngày trước -> coi là thiếu, lượt sau cào lại
@@ -108,6 +118,29 @@ def parse_money(text: str | None) -> int | None:
 def discount_pct(price: int | None, list_price: int | None) -> float | None:
     if price and list_price and list_price > price:
         return round(100 * (list_price - price) / list_price, 1)
+    return None
+
+
+# ảnh giữ chỗ / biểu tượng giao diện (không phải ảnh sản phẩm)
+_NOT_PRODUCT_IMG = re.compile(r"\.svg(\?|$)|default|place_?holder|/icon|/logo|flag-|data:image", re.I)
+
+
+def image_url(card, origin: str, max_up: int = 0) -> str | None:
+    """Link ảnh sản phẩm đầu tiên trong thẻ (thẻ <img> có src / data-src thật, bỏ ảnh giữ chỗ khi web chưa tải
+    ảnh lười). max_up: tìm thêm ở tối đa N tầng cha khi ảnh nằm ngoài khối thẻ đã chọn. Chỉ lưu đường link công
+    khai để dashboard hiển thị (ảnh tải thẳng từ máy chủ của website), không tải ảnh về."""
+    from urllib.parse import urljoin
+
+    el = card
+    for _ in range(max_up + 1):
+        if el is None:
+            break
+        for img in el.find_all("img"):
+            for attr in ("src", "data-src"):
+                src = (img.get(attr) or "").strip()
+                if src and not _NOT_PRODUCT_IMG.search(src):
+                    return urljoin(origin, src)
+        el = el.parent
     return None
 
 
@@ -226,11 +259,21 @@ class Browser:
     - Không đăng nhập, không điền form, không vượt CAPTCHA.
     """
 
-    def __init__(self, origin: str, block_images: bool = False, headless: bool = True):
+    link_css: str | None = None   # bộ chọn dự phòng (xem __init__)
+    fallback: bool = False        # trang hiện tại đang ở chế độ dự phòng
+
+    def __init__(self, origin: str, block_images: bool = False, headless: bool = True, link_css: str | None = None):
         """block_images: không tải ảnh (jpg/png/webp/gif) – dùng cho web có danh sách rất dài (hàng trăm thẻ,
-        mỗi thẻ một ảnh): trình duyệt nhẹ hơn nhiều và giảm băng thông cho website; dữ liệu giá không nằm trong ảnh."""
+        mỗi thẻ một ảnh): trình duyệt nhẹ hơn nhiều và giảm băng thông cho website; dữ liệu giá không nằm trong ảnh.
+
+        link_css: bộ chọn DỰ PHÒNG theo dạng đường link sản phẩm (vd. a[href*="/product/"]) – ít đổi hơn tên class.
+        Khi website đổi giao diện, thẻ sản phẩm quen (wait_css) biến mất nhưng link vẫn còn: open() chuyển sang chế
+        độ dự phòng (self.fallback = True), count() đếm số link sản phẩm KHÁC NHAU, nên cuộn / bấm "Xem thêm" vẫn
+        tải đủ trang và HTML vẫn được lưu -> sửa hàm parse rồi chạy lại parse_load_site, không phải cào lại."""
         self.origin = origin
         self.block_images = block_images
+        self.link_css = link_css
+        self.fallback = False
         # headless=False: Chrome có giao diện, xem trực tiếp qua noVNC http://localhost:7900 (để quay demo)
         self.headless = headless
         self.host = urlsplit(origin).hostname
@@ -247,6 +290,8 @@ class Browser:
         opts.add_argument("--window-size=1366,900")
         self.driver = webdriver.Remote(command_executor=SELENIUM_URL, options=opts)
         self.driver.set_page_load_timeout(60)
+        # mặc định 30 giây: trang rất dài (Lotte 16/12, ~1.000 sản phẩm) làm lệnh JS đếm thẻ báo "script timeout"
+        self.driver.set_script_timeout(120)
         patterns = self.robots.block_patterns(self.host)
         if self.block_images:
             patterns = patterns + ["*.jpg*", "*.jpeg*", "*.png*", "*.webp*", "*.gif*"]
@@ -280,26 +325,46 @@ class Browser:
         self._last_open = time.monotonic()
         from selenium.common.exceptions import TimeoutException
 
+        self.fallback = False
         self.driver.get(url)
+
+        def found(d, css):
+            return bool(css) and bool(d.find_elements(By.CSS_SELECTOR, css))
+
         for attempt in (1, 2):  # lần mở đầu tiên của một website đôi khi rất chậm -> tải lại 1 lần
             try:
                 WebDriverWait(self.driver, timeout).until(
-                    lambda d: d.find_elements(By.CSS_SELECTOR, wait_css),
-                    message=f"không thấy sản phẩm ({wait_css}) trên {url}",
+                    lambda d: found(d, wait_css) or found(d, self.link_css),
+                    message=f"{NO_PRODUCTS} ({wait_css}) trên {url}",
                 )
-                return
             except TimeoutException:
                 if attempt == 2:
                     raise
                 time.sleep(PAGE_DELAY)
                 self.driver.refresh()
+                continue
+            if found(self.driver, wait_css):
+                return
+            time.sleep(LAYOUT_GRACE)   # mới thấy link, thẻ quen có thể đang render
+            if found(self.driver, wait_css):
+                return
+            self.fallback = True
+            print(f"[GIAO DIỆN ĐỔI?] không thấy {wait_css} nhưng có link sản phẩm ({self.link_css}) trên {url} "
+                  f"-> chế độ dự phòng: vẫn tải đủ trang và lưu HTML")
+            return
 
     def count(self, css: str) -> int:
         """Đếm bằng JS, chỉ trả về một con số. (find_elements trả về MỌI phần tử qua giao thức WebDriver ->
-        trang 1.500 thẻ mà mỗi lần bấm "Xem thêm" lại đếm một lần thì càng về sau càng chậm.)"""
+        trang 1.500 thẻ mà mỗi lần bấm "Xem thêm" lại đếm một lần thì càng về sau càng chậm.)
+        Chế độ dự phòng: bỏ qua `css` (thẻ quen đã không còn), đếm số link sản phẩm khác nhau theo link_css."""
+        if self.fallback and self.link_css:
+            return int(self.driver.execute_script(
+                "return new Set(Array.from(document.querySelectorAll(arguments[0]))"
+                ".map(a => a.getAttribute('href'))).size", self.link_css) or 0)
         return int(self.driver.execute_script("return document.querySelectorAll(arguments[0]).length", css) or 0)
 
-    def scroll_until(self, css: str, target: int | None = None, max_rounds: int = 40) -> tuple[int, int]:
+    def scroll_until(self, css: str, target: int | None = None, max_rounds: int = 40,
+                     pause: float = ACTION_PAUSE) -> tuple[int, int]:
         """Cuộn xuống đáy trang đến khi đủ `target` thẻ, hoặc nhiều lần liền không tăng.
 
         Không biết tổng số: dừng sau 3 lần liền không tăng. Biết tổng mà chưa đủ (trang tải chậm):
@@ -312,7 +377,7 @@ class Browser:
                 self.driver.execute_script("window.scrollBy(0, -1200)")
                 time.sleep(0.5)
             self.driver.execute_script("window.scrollTo(0, document.body.scrollHeight)")
-            time.sleep(ACTION_PAUSE)
+            time.sleep(pause)
             rounds += 1
             counts.append(self.count(css))
             stale = stale + 1 if counts[-1] <= counts[-2] else 0

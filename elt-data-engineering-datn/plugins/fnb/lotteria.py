@@ -11,11 +11,12 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from fnb.base import MONEY, Browser, ParseResult, ProductRecord, discount_pct, parse_money
+from fnb.base import MONEY, Browser, ParseResult, ProductRecord, discount_pct, image_url, parse_money
 
 SITE = "lotteria"
 ORIGIN = "https://www.lotteria.vn"
 CARD_CSS = "div.product-item.menu-product-item a[href^='/product/']"
+LINK_CSS = "a[href^='/product/']"   # dự phòng khi giao diện đổi (base.Browser.link_css)
 
 
 def page_url(slug: str) -> str:
@@ -62,6 +63,6 @@ def parse(html: str, category: str, slug: str) -> ParseResult:
                 discount_pct=discount_pct(price, list_price),
                 unit_text=" | ".join(tags) or None,   # vd. "2 NGƯỜI"
                 group_name=group,
-                payload={"groups": [group], "texts": strings},
+                payload={"groups": [group], "texts": strings, "image": image_url(card, ORIGIN)},
             )
     return ParseResult(SITE, category, list(records.values()), offer_count=None)

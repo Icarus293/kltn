@@ -121,9 +121,10 @@ services:
       - "8080:8080"
     environment:
       <<: *airflow-common-env
-      # Gunicorn boot chậm trên Docker Desktop (provider google nặng) -> giảm worker, tăng timeout
+      # Gunicorn boot chậm trên Docker Desktop (provider google nặng) -> giảm worker, tăng timeout.
+      # Master 900s: bật máy giữa đêm thì lượt cào bù chạy ngay (3 Chrome) -> boot có lúc > 300s và tự tắt (15/12)
       AIRFLOW__WEBSERVER__WORKERS: 2
-      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: 300
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: 900
       AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: 300
       # đứng sau Cloudflare Tunnel (HTTPS): tin header X-Forwarded-* để link / chuyển trang sau đăng nhập đúng https
       AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
@@ -132,7 +133,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 180s
+      start_period: 900s
     restart: unless-stopped
     depends_on:
       <<: *airflow-common-depends-on

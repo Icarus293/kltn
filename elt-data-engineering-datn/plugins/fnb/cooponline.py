@@ -15,11 +15,12 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from fnb.base import Browser, ParseResult, ProductRecord, discount_pct, parse_money
+from fnb.base import Browser, ParseResult, ProductRecord, discount_pct, image_url, parse_money
 
 SITE = "cooponline"
 ORIGIN = "https://cooponline.vn"
 CARD_CSS = "div[data-testid='product-card'][data-content-region-name='itemProductResult']"
+LINK_CSS = "a[href*='--s']"   # link sản phẩm ".../<ten>--s<mã>": dự phòng khi giao diện đổi (base.Browser.link_css)
 MORE_XPATH = "//button[contains(normalize-space(.),'Xem thêm sản phẩm')]"
 TOTAL = re.compile(r"\((\d[\d.,]*)\s*sản phẩm\)")
 
@@ -75,6 +76,6 @@ def parse(html: str, category: str, slug: str) -> ParseResult:
             group_name=brand.get_text(strip=True) if brand else None,   # thương hiệu
             payload={"card_text": text[:600], "brand": brand.get_text(strip=True) if brand else None,
                      "out_of_stock": "Tạm hết hàng" in text,
-                     "seller_sku": (a.get("sellersku") or None)},
+                     "seller_sku": (a.get("sellersku") or None), "image": image_url(card, ORIGIN)},
         )
     return ParseResult(SITE, category, list(records.values()), offer_count=_total(soup.get_text(" ")))

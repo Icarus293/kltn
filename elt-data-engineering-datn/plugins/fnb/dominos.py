@@ -65,6 +65,7 @@ def parse(html: str, category: str, slug: str) -> ParseResult:
                 "groups": [p.get("product_category_code") or slug]
                           + [c.get("name") for c in p.get("collections") or []],
                 "price1": p.get("price1"), "price2": p.get("price2"),
+                "image": p.get("thumbnail_mobile") or p.get("thumbnail") or p.get("pic_url"),
             },
         )
     return ParseResult(SITE, category, list(records.values()), offer_count=None)

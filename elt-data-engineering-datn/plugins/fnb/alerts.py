@@ -456,6 +456,69 @@ def alert_anomalies(conn, day: date) -> dict:
     return {"anomalies": len(new), "recovered": fixed_n}
 
 
+# --------------------------------------------------------------------------- 2b. website có thể đã đổi giao diện
+PHOTO_CAPTION_MAX = 1024   # Telegram giới hạn chú thích ảnh 1.024 ký tự
+
+
+def send_photo(png: bytes, caption: str) -> list[tuple[int, int]]:
+    """Gửi một ảnh kèm chú thích (HTML). Rỗng nếu chưa cấu hình / gửi lỗi."""
+    token, chat_id = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat_id:
+        print("[CẢNH BÁO – chưa cấu hình Telegram, chỉ in ra log]\n" + caption)
+        return []
+    try:
+        r = requests.post(API.format(token=token, method="sendPhoto"), timeout=30,
+                          data={"chat_id": chat_id, "caption": caption[:PHOTO_CAPTION_MAX], "parse_mode": "HTML"},
+                          files={"photo": ("trang.png", png, "image/png")})
+        data = r.json()
+    except (requests.RequestException, ValueError) as exc:
+        print(f"Không gửi được ảnh Telegram: {type(exc).__name__}")
+        return []
+    if not data.get("ok"):
+        print(f"Không gửi được ảnh Telegram: {data.get('description', '')}")
+        return []
+    return [(data["result"]["chat"]["id"], data["result"]["message_id"])]
+
+
+def alert_layout(site: str, day: date, run_id: str | None, *, stopped: bool, categories: list[str],
+                 error: str | None = None, debug_dir: str | None = None, png: bytes | None = None) -> bool:
+    """Cảnh báo NGAY trong lúc cào (không đợi check_anomalies), tối đa 1 lần / website / ngày:
+    - stopped=True : nhiều danh mục liền "không thấy sản phẩm" -> đã dừng website này trong lượt (bước B);
+    - stopped=False: không thấy thẻ quen nhưng vẫn có link sản phẩm -> chế độ dự phòng, HTML đã lưu (bước A).
+    Kèm ảnh chụp trang nếu có. Trả True nếu đã gửi."""
+    try:
+        with _warehouse_conn() as conn:
+            if not _claim(conn, day, "layout", site):
+                return False
+            if stopped:
+                text = (f"⚠️ <b>{esc(site)}: có thể đã đổi giao diện</b>\n"
+                        f"{len(categories)} danh mục liền không thấy sản phẩm ({esc(', '.join(categories))}) – "
+                        f"website đổi giao diện, đang lỗi, chặn truy cập hoặc tải quá chậm.\n"
+                        f"Đã <b>dừng website này</b> trong lượt <code>{esc(run_id)}</code>; các danh mục còn lại để "
+                        f"lượt sau. Các website khác vẫn chạy bình thường.\n"
+                        f"Lỗi: {esc(short_error(error))}")
+            else:
+                text = (f"⚠️ <b>{esc(site)}: có thể đã đổi giao diện</b>\n"
+                        f"Không thấy thẻ sản phẩm quen thuộc nhưng trang vẫn có link sản phẩm → đã chuyển sang "
+                        f"<b>chế độ dự phòng</b>: vẫn tải đủ trang và <b>lưu HTML</b> ({esc(', '.join(categories))}).\n"
+                        f"Cách xử lý: sửa hàm parse trong <code>plugins/fnb/{esc(site)}.py</code>, khởi động lại "
+                        f"scheduler, rồi Clear <code>parse_load_site</code> (+ Downstream) của lượt "
+                        f"<code>{esc(run_id)}</code> – <b>không cần cào lại</b>.")
+            if debug_dir:
+                text += f"\nẢnh + HTML trang lỗi: <code>{esc(debug_dir.replace('/opt/airflow/', ''))}</code>"
+            sent = send_photo(png, text) if png else []
+            if not sent:   # không có ảnh hoặc gửi ảnh lỗi -> gửi tin chữ
+                sent = send_telegram(text)
+            if sent:
+                _mark_sent(conn, day, "layout", site)
+                record_messages(conn, sent, "layout", text, dag_id="crawl_fnb", run_id=run_id, alert_date=day,
+                                payload={"site": site, "stopped": stopped, "categories": categories})
+            return bool(sent)
+    except Exception as e:   # cảnh báo lỗi không được làm hỏng việc cào
+        print(f"Không gửi được cảnh báo giao diện: {type(e).__name__}: {e}")
+        return False
+
+
 # --------------------------------------------------------------------------- 3. bản tin giá hằng ngày
 DIGEST_HOUR = 9           # gửi khi mọi danh mục đã xong, hoặc từ 9h sáng dù chưa đủ (ghi rõ chỗ thiếu)
 SITE_DROP_WARN = -15.0    # số sản phẩm giảm hơn 15% so với lần trước -> đánh dấu ⚠️

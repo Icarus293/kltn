@@ -47,9 +47,9 @@ FULL_REFRESH = "{{ '--full-refresh' if params.full_refresh else '' }}"
 def transform_only():
     dbt_seed = BashOperator(task_id="dbt_seed", bash_command=f"{DBT} seed")
     dbt_run = BashOperator(task_id="dbt_run", bash_command=f"{DBT} run {SELECT} {FULL_REFRESH}",
-                           execution_timeout=timedelta(minutes=30))
+                           execution_timeout=timedelta(minutes=60))
     dbt_test = BashOperator(task_id="dbt_test", bash_command=f"{DBT} test {SELECT}",
-                            execution_timeout=timedelta(minutes=30))
+                            execution_timeout=timedelta(minutes=60))
     dbt_docs = BashOperator(task_id="dbt_docs_generate", bash_command=f"{DBT} docs generate --static")
 
     @task(retries=3, retry_delay=timedelta(seconds=30))
