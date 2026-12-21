@@ -12,11 +12,11 @@ cần thao tác tay.
 | Chỉ số | Giá trị |
 |---|---|
 | Nguồn dữ liệu | **8 website** (5 siêu thị + 3 chuỗi F&B), **184 danh mục** |
-| Khối lượng | ~**33.000–37.000 sản phẩm/ngày**; 163.191 dòng sau 6 ngày (03–08/12/2026) |
-| Biến đổi | dbt 4 tầng: **25 model**, 3 seed, 11 bảng marts |
-| Kiểm tra chất lượng | **118 kiểm tra** tự động (117 bắt buộc + 1 cảnh báo) |
-| Ghép sản phẩm giữa siêu thị | ~**3.500 nhóm** cùng một sản phẩm, độ chính xác ≈ **88%** |
-| Phục vụ | Dashboard Streamlit **8 trang**, **6 vai trò**; bot Telegram cảnh báo + bản tin + tra giá |
+| Khối lượng | ~**36.600 sản phẩm/ngày**; **636.482 dòng** sau 19 ngày (03–21/12/2026) |
+| Biến đổi | dbt 4 tầng: **28 model**, 3 seed, 14 bảng marts |
+| Kiểm tra chất lượng | **128 kiểm tra** tự động (127 bắt buộc + 1 cảnh báo) |
+| Ghép sản phẩm giữa siêu thị | ~**3.900 nhóm** cùng một sản phẩm, độ chính xác ≈ **88%** |
+| Phục vụ | Dashboard Streamlit **10 trang**, **10 vai trò**; bot Telegram cảnh báo + bản tin + tra giá |
 
 ---
 
@@ -157,12 +157,14 @@ cài chung thì pip báo không giải được phụ thuộc.
 |---|---|---|---|---|---|
 | **Co.op Online** | Siêu thị | 44 | ~11.700 | Bấm "Xem thêm sản phẩm" đến đủ số web công bố | 100% |
 | **Lotte Mart** (kho `vi-nsg`) | Siêu thị | 17 | ~9.100 | Cuộn trang đến đủ số web công bố | 100% |
-| **Kingfoodmart** | Siêu thị cao cấp | 13 | ~6.500 | Cuộn tải tiếp (infinite scroll) | ~71% |
-| **Siêu thị GO!** (GO! An Lạc) | Đại siêu thị | 16 | ~3.800–5.000 | Xác nhận siêu thị, bấm "Xem thêm", không tải ảnh | web không ghi tổng |
-| **Bách Hóa Xanh** | Siêu thị | 86 | ~2.200 | Bấm "Xem thêm" đến hết | web không ghi tổng |
-| **The Coffee House** | Chuỗi cà phê | 1 menu | 74 món | Trang đặt hàng hiện sẵn menu | – |
+| **Kingfoodmart** | Siêu thị cao cấp | 13 | ~7.000 | Cuộn tải tiếp (infinite scroll) | ~71% |
+| **Siêu thị GO!** (GO! An Lạc) | Đại siêu thị | 16 | ~6.300 | Xác nhận siêu thị, bấm "Xem thêm", không tải ảnh | web không ghi tổng |
+| **Bách Hóa Xanh** | Siêu thị | 86 | ~2.300 | Bấm "Xem thêm" đến hết | web không ghi tổng |
+| **The Coffee House** | Chuỗi cà phê | 1 menu | 71 món | Trang đặt hàng hiện sẵn menu | – |
 | **Domino's Pizza** | Chuỗi pizza | 6 | 68 món | Dữ liệu có sẵn trong HTML | – |
-| **Lotteria** | Gà rán / burger | 1 menu | 67 món | Mở trang menu, cuộn hết | – |
+| **Lotteria** | Gà rán / burger | 1 menu | 71 món | Mở trang menu, cuộn hết | – |
+
+Số sản phẩm/ngày: trung bình 15–21/12/2026.
 
 **Vì sao cần Selenium:** HTML ban đầu của phần lớn các web không chứa đủ giá – dữ liệu chỉ hiện sau khi trình duyệt
 chạy JavaScript (gọi API nội bộ, bấm "Xem thêm", chọn siêu thị).
@@ -200,9 +202,9 @@ flowchart LR
 | `parse_load_site` | Tách sản phẩm → xóa snapshot cùng ngày rồi nạp lại (**idempotent**, chạy lại không trùng) → ghi nhật ký thu thập. Một web lỗi không chặn các web khác |
 | `check_anomalies` | So số sản phẩm từng danh mục với trung vị 7 ngày; sụt mạnh (dấu hiệu web đổi giao diện) → cảnh báo Telegram |
 | `has_new_data` | Không có dữ liệu mới thì bỏ qua toàn bộ bước dbt |
-| `dbt_seed` → `dbt_run` → `dbt_test` | Dựng 25 model, chạy 118 kiểm tra; lỗi → dừng, không nạp DuckDB |
+| `dbt_seed` → `dbt_run` → `dbt_test` | Dựng 28 model, chạy 128 kiểm tra; lỗi → dừng, không nạp DuckDB |
 | `dbt_docs_generate` | Sinh tài liệu và sơ đồ lineage |
-| `load_duckdb` | Chép 11 bảng marts sang DuckDB, đối soát số dòng từng bảng, ghi file tạm rồi mới thay file chính |
+| `load_duckdb` | Chép 14 bảng marts sang DuckDB, đối soát số dòng từng bảng, ghi file tạm rồi mới thay file chính |
 | `send_digest` | Gửi bản tin giá trong ngày qua Telegram (độ đầy đủ dữ liệu, biến động, khuyến mãi mới sâu nhất) |
 
 - **Lịch** `5 5-23 * * *`: lượt chính lúc 05:05, các giờ sau chỉ thu thập những danh mục còn thiếu hoặc bị lỗi.
@@ -213,7 +215,9 @@ flowchart LR
   cào các danh mục còn thiếu.
 - **Cảnh báo:** mọi task lỗi tự gửi tin Telegram (`on_failure_callback`); khi chạy lại thành công, tin đó tự chuyển
   thành "✅ Đã khắc phục" (`on_success_callback`).
-- **Thời gian** một lượt đầy đủ: ~1–1,5 giờ (phần lớn là website chậm nhất); dbt + DuckDB ~3 phút.
+- **Phát hiện website đổi giao diện:** 3 danh mục liên tiếp mở được trang nhưng không thấy sản phẩm → dừng website đó
+  trong lượt (không chờ vô ích qua mọi danh mục) và gửi cảnh báo Telegram kèm ảnh chụp trang.
+- **Thời gian** một lượt đầy đủ: ~2–3,5 giờ (12/2026, phần lớn là website chậm nhất); dbt + DuckDB ~10–20 phút.
 - **Tham số khi chạy tay:** chọn `sites` / `categories`, `force` để thu thập lại, `show_browser` để xem trình duyệt
   tự cào (dùng khi demo).
 
@@ -287,9 +291,12 @@ Tỉ lệ tách được 95,8–98,8% tùy siêu thị; đối chiếu với đ�
 | Bảng | Mỗi dòng là | Dùng để |
 |---|---|---|
 | `dim_site`, `dim_category`, `dim_date`, `dim_product` | web / nhóm / ngày / sản phẩm | Bảng mô tả |
+| `dim_product_image` | sản phẩm / món | Link ảnh công khai mới nhất (không tải ảnh về) |
 | `fct_price_daily` | sản phẩm × ngày | Giá, giảm giá, đơn giá chuẩn, biến động so với lần trước |
 | `mart_category_compare` | ngày × siêu thị × nhóm | Số sản phẩm, % giảm giá, đơn giá trung vị đ/kg, đ/lít |
+| `mart_price_dynamics` | ngày × siêu thị | Nhịp độ đổi giá, bắt đầu / hết khuyến mãi so với ngày liền trước |
 | `mart_promotion` | ngày × sản phẩm đang giảm | Mức giảm, bậc giảm, ngày bắt đầu đợt giảm |
+| `mart_promo_episode` | đợt khuyến mãi của một sản phẩm | Ngày bắt đầu, ngày kết thúc, số ngày kéo dài |
 | `mart_fnb_menu` | ngày × món | Combo / món lẻ, khẩu phần, giá mỗi người |
 | `mart_crawl_quality` | ngày × web | Tỉ lệ danh mục thành công, độ phủ, thời gian cào |
 | `mart_product_pairs` | cặp sản phẩm ở 2 siêu thị | Cặp ứng viên cùng sản phẩm, độ giống tên |
@@ -313,7 +320,7 @@ toán *entity resolution*:
 4. **Gom nhóm:** nối các cặp thành nhóm sản phẩm bằng thành phần liên thông (recursive CTE).
 5. **Đánh giá:** đối chiếu với **140 cặp đã gán nhãn** (seed `seed_product_match_labels`) để chọn ngưỡng.
 
-Kết quả (dữ liệu 08/12/2026): ~3.500 nhóm, **độ chính xác ≈ 88%**, độ bao phủ ≈ 62% ở ngưỡng 0,7. Chỉ số giá trên
+Kết quả: ~3.900 nhóm (21/12/2026); **độ chính xác ≈ 88%**, độ bao phủ ≈ 62% ở ngưỡng 0,7. Chỉ số giá trên
 cùng sản phẩm cho kết luận khác với cách so theo trung vị nhóm hàng – ví dụ Co.op Online rẻ nhất ở ~54% sản phẩm
 ghép được, trong khi Bách Hóa Xanh nhỉnh hơn mặt bằng ~1,5%.
 
@@ -341,31 +348,50 @@ ghép được, trong khi Bách Hóa Xanh nhỉnh hơn mặt bằng ~1,5%.
 
 ## 9. Dashboard và phân quyền
 
-Streamlit + ECharts, màu cố định cho từng website trên mọi trang (đã kiểm tra phân biệt được với người mù màu). Bộ lọc
-chung (ngày dữ liệu, siêu thị) ở thanh bên áp dụng cho mọi trang. Dashboard đọc file DuckDB ở chế độ chỉ đọc và tự
-nhận dữ liệu mới sau mỗi lượt DAG chạy.
+Streamlit + ECharts, hai giao diện sáng (nền kem, mặc định) và tối; màu cố định cho từng website trên mọi trang (lấy
+từ logo, thêm họa tiết cho các web cùng tông để người mù màu vẫn phân biệt). Dashboard đọc file DuckDB ở chế độ chỉ
+đọc và tự nhận dữ liệu mới sau mỗi lượt DAG chạy.
 
 | Trang | Nội dung |
 |---|---|
-| Tổng quan | Thẻ KPI có xu hướng theo ngày, thẻ từng website, bản đồ nhiệt % khuyến mãi theo nhóm × siêu thị |
-| So sánh siêu thị | Siêu thị rẻ / đắt nhất theo nhóm (đơn giá trung vị), chỉ số giá, tìm một sản phẩm ở mọi siêu thị |
-| Cùng sản phẩm | Giá của cùng một sản phẩm ở các siêu thị, chỉ số giá và tỉ lệ rẻ nhất theo siêu thị |
-| Khuyến mãi | Lọc theo siêu thị / nhóm, phân bố mức giảm, sản phẩm giảm sâu nhất kèm link |
-| Biến động giá | Tăng / giảm giá theo nhóm, phân bố mức thay đổi, lịch sử giá một sản phẩm |
-| Menu F&B | So sánh 3 chuỗi, khoảng giá theo nhóm món, combo so với món lẻ, giá mỗi người |
-| Chất lượng pipeline | Tỉ lệ thu thập thành công từng web, số dòng nạp và thời gian cào theo ngày |
-| Phân quyền | Danh sách tài khoản, vai trò và trang được xem |
+| Giới thiệu | "Quầy trưng bày" các sản phẩm giảm sâu nhất của từng web (ảnh thật), thẻ 8 thương hiệu dẫn tới trang chi tiết |
+| Tổng quan | Thẻ KPI có xu hướng theo ngày, thẻ từng website, tỉ lệ khuyến mãi theo ngày, cơ cấu và mức khuyến mãi theo nhóm hàng |
+| Phân tích từng siêu thị | Hồ sơ một siêu thị: quy mô, giá so với nơi rẻ nhất còn lại (từng sản phẩm), khuyến mãi, nhịp độ đổi giá, danh mục |
+| So sánh siêu thị | Tab nhóm hàng (đơn giá trung vị, chỉ số giá, bảng nhiệt) và tab đối chiếu hai siêu thị |
+| So giá cùng mặt hàng | Tab bảng so giá cùng một sản phẩm giữa các siêu thị và tab giỏ hàng mẫu |
+| Khuyến mãi | Bậc giảm giá, nhóm hàng giảm nhiều, sản phẩm giảm sâu nhất kèm ảnh và link |
+| Biến động & nhịp độ giá | Tăng / giảm giá theo nhóm, phân bố mức thay đổi, lịch sử giá một sản phẩm, tần suất đổi giá |
+| Menu F&B | So sánh 3 chuỗi, thực đơn có ảnh, khoảng giá theo nhóm món, combo so với món lẻ, giá mỗi người |
+| Giám sát vận hành | Tỉ lệ thu thập thành công từng web, dòng thời gian cào, số dòng nạp và thời gian cào theo ngày |
+| Tài khoản & phân quyền | Ma trận vai trò × trang, danh sách tài khoản |
 
-**Đăng nhập và vai trò** – mỗi phòng ban chỉ thấy các trang phục vụ công việc của mình:
+**Tương tác:**
+- **Drill-down** trên 6 trang: bấm cột, lát tròn hay ô màu để lọc danh sách sản phẩm bên dưới; chip "Đang lọc ✕" để
+  bỏ chọn.
+- **Lịch dữ liệu** ở khung phải: chọn ngày cho các trang phân tích theo ngày; kèm tình trạng thu thập của 8 web.
+- **Thanh trên:** tìm sản phẩm ở cả 8 web (gõ không dấu vẫn được), chuông thông báo dữ liệu (web chưa có dữ liệu
+  ngày mới, danh mục lỗi), tài khoản.
+- **Cài đặt** ở thanh bên: giao diện sáng / tối, làm mới dữ liệu, bỏ mọi bộ lọc, bật / tắt lịch, in trang.
+- Số định dạng kiểu Việt Nam (1.200 · 22,6%); mở thanh bên hoặc lịch thì nội dung thu nhỏ đều thay vì xếp lại;
+  xuất Excel kèm sheet thông tin (bộ lọc, người xuất, thời điểm).
 
-| Vai trò | Dành cho | Trang được xem |
-|---|---|---|
-| `admin` | Vận hành hệ thống dữ liệu | Tất cả, gồm chất lượng pipeline và phân quyền |
-| `quan_ly` | Ban quản lý | Mọi trang phân tích |
-| `dinh_gia` | Định giá & thu mua | Tổng quan, so sánh, cùng sản phẩm, khuyến mãi, biến động giá |
-| `marketing` | Marketing | Tổng quan, khuyến mãi, biến động giá, menu F&B |
-| `fnb` | Kinh doanh F&B | Tổng quan, menu F&B |
-| `viewer` | Khách xem thử | Tổng quan, so sánh, cùng sản phẩm |
+**Đăng nhập và vai trò** – tách nhiệm vụ (chỉ Data Engineer thấy vận hành và tài khoản), quyền tối thiểu theo công
+việc, quyền **xem** tách khỏi quyền **xuất Excel**:
+
+| Vai trò | Dành cho | Trang được xem | Xuất Excel |
+|---|---|---|---|
+| `admin` | Data Engineer (team Data, IT) | Tất cả 10 trang, gồm giám sát vận hành và phân quyền | ✓ |
+| `lanh_dao` | Ban lãnh đạo | Mọi trang phân tích | – |
+| `da` | Data Analyst, BI | Mọi trang phân tích | ✓ |
+| `ba` | Business Analyst | Mọi trang phân tích | ✓ |
+| `dinh_gia` | Định giá & thu mua | Tổng quan, từng siêu thị, so sánh, so giá cùng mặt hàng, khuyến mãi, biến động giá | ✓ |
+| `marketing` | Marketing | Tổng quan, từng siêu thị, khuyến mãi, biến động giá, menu F&B | ✓ |
+| `sales` | Kinh doanh, cửa hàng | Tổng quan, từng siêu thị, so giá cùng mặt hàng, khuyến mãi | – |
+| `tai_chinh` | Tài chính – kế toán | Tổng quan, so sánh, so giá cùng mặt hàng, biến động giá | ✓ |
+| `fnb` | Kinh doanh F&B | Tổng quan, menu F&B | ✓ |
+| `viewer` | Khách xem thử | Giới thiệu, tổng quan, từng siêu thị | – |
+
+Mọi vai trò đều xem được trang Giới thiệu. Trang không được phép thì không hiện trong menu và không mở được bằng link.
 
 Tài khoản khai báo qua biến môi trường `DASHBOARD_USERS`; mật khẩu lưu dạng băm PBKDF2-SHA256 (200.000 vòng, có
 salt), tạo bằng `python dashboard/auth.py hash "<mật khẩu>"`.
@@ -449,7 +475,8 @@ elt-data-engineering-datn/
 ├── plugins/fnb/                   crawler (1 module / website), robots.txt, nạp dữ liệu, chép DuckDB,
 │                                  cảnh báo Telegram, bot, dọn dẹp
 ├── dbt/                           models (staging, intermediate, marts), seeds, tests
-├── dashboard/                     ứng dụng Streamlit: đăng nhập, phân quyền, 8 trang
+├── dashboard/                     ứng dụng Streamlit: đăng nhập, phân quyền, 10 trang (nội dung tab ở sections/)
+├── scripts/                       bổ sung link ảnh sản phẩm cho các ngày cũ từ HTML gốc
 ├── tests/                         kiểm thử đơn vị phần dùng chung của crawler
 ├── docs/                          tài liệu bot Telegram
 ├── sql/                           truy vấn khám phá dữ liệu
