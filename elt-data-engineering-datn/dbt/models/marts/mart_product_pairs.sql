@@ -25,12 +25,17 @@ with products as (
       and p.measure_type in ('weight', 'volume') and p.unit_size > 0
 ),
 
-candidates as (
+-- Tối ưu 16/12/2026 (model này chiếm 4–13 phút / lượt dbt từ 09/12). EXPLAIN ANALYZE cho thấy: ghép theo
+-- khối (nhóm hàng + loại đo + số gói) ra 86 triệu cặp thô, và Postgres tính similarity() TRƯỚC điều kiện rẻ "cỡ lệch
+-- <= 5%" trong cùng bộ lọc -> tính độ tương đồng 86 triệu lần thay vì 1,9 triệu. Sửa:
+--   1. blocked (MATERIALIZED): lọc khối + cỡ xong mới chốt -> similarity chỉ tính trên ~1,9 triệu cặp;
+--   2. lọc ngưỡng 0,3 TRƯỚC khi xếp hạng (còn ~88 nghìn cặp), chỉ xếp hạng trên khóa + điểm, tên ghép vào sau.
+-- Kết quả không đổi (đã so từng dòng với bản cũ): cặp hạng 1 có sim >= 0,3 thì mọi cặp có thể vượt / hòa nó cũng có
+-- sim >= 0,3 nên vẫn nằm trong tập đã lọc.
+blocked as materialized (
     select
         a.product_key as key_a, b.product_key as key_b, a.site as site_a, b.site as site_b,
-        a.product_name as name_a, b.product_name as name_b, a.core_name as core_a, b.core_name as core_b,
-        a.category_group, a.measure_type, a.pack_count, a.unit_qty as unit_qty_a, b.unit_qty as unit_qty_b,
-        similarity(a.core_name, b.core_name) as sim
+        a.core_name as core_a, b.core_name as core_b
     from products a
     join products b
       on a.site < b.site
@@ -40,16 +45,25 @@ candidates as (
      and abs(a.unit_qty - b.unit_qty) <= 0.05 * greatest(a.unit_qty, b.unit_qty)
 ),
 
+candidates as (
+    select key_a, key_b, site_a, site_b, similarity(core_a, core_b) as sim
+    from blocked
+),
+
 ranked as (
     select *,
         row_number() over (partition by key_a, site_b order by sim desc, key_b) as rank_a,
         row_number() over (partition by key_b, site_a order by sim desc, key_a) as rank_b
     from candidates
+    where sim >= 0.3
 )
 
 select
-    key_a, key_b, site_a, site_b, name_a, name_b, core_a, core_b,
-    category_group, measure_type, pack_count, unit_qty_a, unit_qty_b,
-    round(sim::numeric, 3) as similarity
-from ranked
-where rank_a = 1 and rank_b = 1 and sim >= 0.3
+    r.key_a, r.key_b, r.site_a, r.site_b, a.product_name as name_a, b.product_name as name_b,
+    a.core_name as core_a, b.core_name as core_b,
+    a.category_group, a.measure_type, a.pack_count, a.unit_qty as unit_qty_a, b.unit_qty as unit_qty_b,
+    round(r.sim::numeric, 3) as similarity
+from ranked r
+join products a on a.product_key = r.key_a
+join products b on b.product_key = r.key_b
+where r.rank_a = 1 and r.rank_b = 1

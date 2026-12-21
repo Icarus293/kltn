@@ -20,6 +20,14 @@ models:
       - name: date_day
         tests: [unique, not_null]
 
+  - name: dim_product_image
+    description: "Link ảnh công khai mới nhất của sản phẩm / món (đọc từ thẻ sản phẩm) – dashboard hiển thị thẻ có ảnh."
+    columns:
+      - name: product_key
+        tests: [unique, not_null]
+      - name: image_url
+        tests: [not_null]
+
   - name: dim_product
     description: "Sản phẩm siêu thị, thuộc tính theo lần thu thập mới nhất; first/last_seen_date, is_active."
     columns:
