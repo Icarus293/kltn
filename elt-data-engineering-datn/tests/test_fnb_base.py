@@ -1,4 +1,5 @@
-"""Kiểm thử đơn vị cho phần dùng chung của bộ thu thập (plugins/fnb/base.py).
+"""Kiểm thử đơn vị cho phần dùng chung của bộ thu thập (plugins/fnb/base.py) và phần đọc kết quả kiểm tra độ mới
+dữ liệu (plugins/fnb/alerts.py: freshness_problems).
 
 Chạy trong container Airflow:
     docker cp tests/test_fnb_base.py elt-airflow-scheduler:/tmp/
@@ -331,6 +332,35 @@ class TestImageUrl(unittest.TestCase):
         inner = soup.span
         self.assertIsNone(image_url(inner, "https://x"))
         self.assertEqual(image_url(inner, "https://x", max_up=1), "https://cdn.x/p.png")
+
+
+class TestFreshness(unittest.TestCase):
+    """Đọc kết quả `dbt source freshness` (target/sources.json) để quyết định có cảnh báo không."""
+
+    CRIT = {"warn_after": {"count": 30, "period": "hour"}, "error_after": {"count": 72, "period": "hour"}}
+
+    def _res(self, status, hours=None, **extra):
+        r = {"unique_id": "source.elt_datn.raw.fnb_product_snapshot", "status": status, "criteria": self.CRIT}
+        if hours is not None:
+            r["max_loaded_at_time_ago_in_s"] = hours * 3600
+        return {"results": [dict(r, **extra)]}
+
+    def test_dat_thi_khong_canh_bao(self):
+        from fnb.alerts import freshness_problems
+        self.assertEqual(freshness_problems(self._res("pass", 9.2)), [])
+
+    def test_vuot_nguong_canh_bao_va_loi(self):
+        from fnb.alerts import freshness_problems
+        w = freshness_problems(self._res("warn", 40))[0]
+        self.assertEqual((w["source"], w["status"], w["hours"], w["warn_h"], w["error_h"]),
+                         ("raw.fnb_product_snapshot", "warn", 40.0, 30, 72))
+        self.assertEqual(freshness_problems(self._res("error", 80))[0]["status"], "error")
+
+    def test_loi_khi_chay_van_bao(self):
+        from fnb.alerts import freshness_problems, freshness_text
+        p = freshness_problems(self._res("runtime error", error="relation does not exist"))
+        self.assertIsNone(p[0]["hours"])
+        self.assertIn("không kiểm tra được", freshness_text(p))
 
 
 if __name__ == "__main__":

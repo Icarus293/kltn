@@ -383,6 +383,32 @@ def crawl_fnb():
             cleanup_runs("crawl_fnb", loaded_task="dbt_seed", empty_days=0, failed_days=7)
             sync_run_messages(conn)
 
+    @task(execution_timeout=timedelta(minutes=10))
+    def check_freshness():
+        """Độ mới của nguồn raw: `dbt source freshness` (ngưỡng ở _sources.yml: warn 30 giờ, error 72 giờ).
+
+        Chạy ĐẦU lượt, song song với thu thập: đo khoảng cách từ lần nạp gần nhất TRƯỚC lượt này, nên lượt đầu tiên
+        sau khi máy tắt lâu vẫn báo được khoảng trống (chạy sau bước nạp thì luôn "pass"). Không chặn luồng: vượt
+        ngưỡng -> tin Telegram (1 tin/ngày/mức). Task chỉ lỗi khi dbt không chạy được (-> cảnh báo tác vụ lỗi).
+        Thư mục target/log riêng để không tranh tệp partial_parse với dbt_seed/dbt_run nếu chạy chồng nhau."""
+        import subprocess
+
+        from airflow.providers.postgres.hooks.postgres import PostgresHook
+        from fnb.alerts import alert_freshness
+
+        out = "/tmp/dbt_freshness/target/sources.json"   # dbt ghi sources.json vào target-path
+        if os.path.exists(out):
+            os.remove(out)                                # không đọc nhầm kết quả của lượt trước
+        cmd = f"{DBT} source freshness --target-path /tmp/dbt_freshness/target --log-path /tmp/dbt_freshness/logs"
+        proc = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+        print(proc.stdout[-4000:], proc.stderr[-2000:])
+        if not os.path.exists(out):   # exit 1 khi vượt ngưỡng error vẫn có sources.json; không có = dbt lỗi thật
+            raise RuntimeError(f"dbt source freshness không tạo được {out} (exit {proc.returncode})")
+        with open(out, encoding="utf-8") as f:
+            data = json.load(f)
+        with PostgresHook(postgres_conn_id=WAREHOUSE_CONN).get_conn() as conn:
+            print(alert_freshness(conn, pendulum.now(VN_TZ).date(), data))
+
     # none_failed: chạy cả ở các lượt mỗi giờ không có dữ liệu mới (load_duckdb bị bỏ qua) – để tới 9h vẫn gửi
     # được bản tin dù không còn gì để thu thập; KHÔNG chạy khi dbt_test / load_duckdb lỗi (dữ liệu chưa tin được).
     @task(trigger_rule="none_failed")
@@ -396,7 +422,9 @@ def crawl_fnb():
             send(conn, now.date(), now.hour)
 
     targets = list_targets()
-    ensure_raw_tables() >> targets
+    ensured = ensure_raw_tables()
+    ensured >> targets
+    ensured >> check_freshness()   # song song với thu thập, không chặn luồng chính
     crawled = crawl_site.expand(target=targets)
     loaded = parse_load_site.expand(crawled=crawled)
     summarize(loaded)

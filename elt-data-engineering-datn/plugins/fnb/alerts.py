@@ -519,6 +519,65 @@ def alert_layout(site: str, day: date, run_id: str | None, *, stopped: bool, cat
         return False
 
 
+# --------------------------------------------------------------------------- 2b. độ mới của nguồn (dbt source freshness)
+FRESHNESS_HEADER = "⏰ <b>Dữ liệu chưa được cập nhật</b>"
+
+
+def freshness_problems(sources_json: dict) -> list[dict]:
+    """Từ target/sources.json của `dbt source freshness` -> các nguồn vượt ngưỡng (warn / error / lỗi khi chạy).
+
+    Ngưỡng khai báo ở dbt/models/staging/_sources.yml (warn 30 giờ, error 72 giờ, tính trên max(_loaded_at)):
+    phát hiện TOÀN BỘ luồng ngừng nạp (máy tắt lâu, mọi website lỗi); thiếu từng danh mục do check_anomalies lo."""
+    out = []
+    for r in sources_json.get("results", []):
+        status = r.get("status")
+        if status in (None, "pass"):
+            continue
+        crit = r.get("criteria") or {}
+        age = r.get("max_loaded_at_time_ago_in_s")
+        out.append({
+            "source": r.get("unique_id", "?").split(".", 2)[-1],          # raw.fnb_product_snapshot
+            "status": status,                                               # warn | error | runtime error
+            "hours": round(age / 3600, 1) if age is not None else None,
+            "max_loaded_at": r.get("max_loaded_at"),
+            "warn_h": (crit.get("warn_after") or {}).get("count"),
+            "error_h": (crit.get("error_after") or {}).get("count"),
+            "message": r.get("message") or r.get("error"),
+        })
+    return out
+
+
+def freshness_text(problems: list[dict]) -> str:
+    lines = [FRESHNESS_HEADER]
+    for p in problems:
+        if p["hours"] is None:
+            lines.append(f"• <code>{esc(p['source'])}</code>: không kiểm tra được ({esc(p['status'])}"
+                         f"{': ' + esc(str(p['message'])[:200]) if p['message'] else ''})")
+            continue
+        level = "🔴 quá ngưỡng lỗi" if p["status"] == "error" else "🟠 quá ngưỡng cảnh báo"
+        lines.append(f"• <code>{esc(p['source'])}</code>: lần nạp mới nhất cách đây <b>{dec(p['hours'])} giờ</b> "
+                     f"({level}; ngưỡng {p['warn_h']} giờ / {p['error_h']} giờ)")
+    lines.append("<i>Giá trên website chỉ là giá hiện tại: khoảng thời gian không nạp được sẽ không lấy bù được.</i>")
+    return "\n".join(lines)
+
+
+def alert_freshness(conn, day: date, sources_json: dict) -> dict:
+    """Gửi tối đa 1 tin mỗi ngày cho mỗi mức (warn / error); lượt mỗi giờ không gửi lặp."""
+    problems = freshness_problems(sources_json)
+    sent_levels = []
+    for level in sorted({p["status"] for p in problems}):
+        group = [p for p in problems if p["status"] == level]
+        if not _claim(conn, day, "freshness", level):
+            continue
+        text = freshness_text(group)
+        sent = send_telegram(text)
+        if sent:
+            _mark_sent(conn, day, "freshness", level)
+            record_messages(conn, sent, "freshness", text, alert_date=day, payload={"problems": group})
+            sent_levels.append(level)
+    return {"problems": problems, "sent": sent_levels}
+
+
 # --------------------------------------------------------------------------- 3. bản tin giá hằng ngày
 DIGEST_HOUR = 9           # gửi khi mọi danh mục đã xong, hoặc từ 9h sáng dù chưa đủ (ghi rõ chỗ thiếu)
 SITE_DROP_WARN = -15.0    # số sản phẩm giảm hơn 15% so với lần trước -> đánh dấu ⚠️
