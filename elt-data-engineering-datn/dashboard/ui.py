@@ -37,10 +37,10 @@ SITE_NAME = {v: k for k, v in SITE_CODE.items()}
 SITE_COLORS = {"Bách Hóa Xanh": "#00793F", "Lotte Mart": "#A82418", "Co.op Online": "#0B1EA0",
                "Kingfoodmart": "#F07A14", "Siêu thị GO!": "#E30613", "Lotteria": "#E0002F",
                "Domino's Pizza": "#0078AE", "The Coffee House": "#F57523"}
-SITE_TAGLINE = {"Bách Hóa Xanh": "Chuỗi bách hóa của Thế Giới Di Động",
+SITE_TAGLINE = {"Bách Hóa Xanh": "Chuỗi bách hóa của Thế Giới Di Động · giá mặc định của web",
                 "Lotte Mart": "Đại siêu thị Hàn Quốc · giá theo kho Nam Sài Gòn",
-                "Co.op Online": "Kênh mua sắm trực tuyến của Saigon Co.op",
-                "Kingfoodmart": "Siêu thị thực phẩm cao cấp",
+                "Co.op Online": "Kênh trực tuyến của Saigon Co.op · giá mặc định của web",
+                "Kingfoodmart": "Siêu thị thực phẩm cao cấp · giá mặc định của web",
                 "Siêu thị GO!": "Đại siêu thị Central Retail · giá tại GO! An Lạc",
                 "Lotteria": "Chuỗi gà rán và burger", "Domino's Pizza": "Chuỗi pizza giao tận nơi",
                 "The Coffee House": "Chuỗi cà phê và trà"}
@@ -345,11 +345,21 @@ def inject_css() -> None:
            "var sb=document.querySelector('[data-testid=stSidebar]');"
            "var sw=sb?sb.getBoundingClientRect().width:0;var pr=parseFloat(cs.paddingRight)||0;"
            "var ref=a+Math.max(0,sw-92)+Math.max(0,pr-64);"
-           "var oz=c.style.zoom,ow=c.style.width;c.style.zoom='';c.style.width='';c.style.maxWidth='';"
-           "var mw=parseFloat(getComputedStyle(c).maxWidth);var D=Math.min(isNaN(mw)?ref:mw,ref);var z=a/D;"
+           # max-width gốc đo một lần; KHÔNG gỡ zoom mỗi lượt (gỡ ra là bảng st.dataframe đo lại ở độ rộng hẹp
+           # rồi kẹt ở đó) – chỉ đổi style khi giá trị thật sự khác
+           "if(window.__dsMW===undefined||!c.style.zoom){var oz=c.style.zoom;if(!oz)"
+           "window.__dsMW=parseFloat(getComputedStyle(c).maxWidth);}"
+           "var mw=window.__dsMW;var D=Math.min(isNaN(mw)?ref:mw,ref);var z=a/D;"
            "var pn=document.querySelector('.st-key-rpanel,.st-key-rpanel_min');"   # lịch khung phải giữ cỡ gốc
-           "if(z>=0.995||M>z){if(pn)pn.style.zoom='';}"
-           "else{c.style.zoom=z;c.style.width=D+'px';c.style.maxWidth=D+'px';if(pn)pn.style.zoom=1/z;}}"
+           # bảng st.dataframe (glide grid) tự đo độ rộng theo pixel màn hình rồi bị zoom thêm lần nữa -> chỉ còn z
+           # chiều rộng; bù zoom 1/z cho khung bảng (như lịch khung phải) để bảng phủ đúng thẻ
+           "var zz=(z>=0.995||M>z)?'':String(1/z);"
+           "document.querySelectorAll('[data-testid=stDataFrame]').forEach(function(t){var f=t.parentElement;"
+           "if(f&&f.style.zoom!=zz)f.style.zoom=zz;});"
+           "if(z>=0.995||M>z){if(c.style.zoom){c.style.zoom='';c.style.width='';c.style.maxWidth='';}"
+           "if(pn)pn.style.zoom='';}"
+           "else{if(Math.abs((parseFloat(c.style.zoom)||1)-z)>0.002||c.style.width!=D+'px'){"
+           "c.style.zoom=z;c.style.width=D+'px';c.style.maxWidth=D+'px';}if(pn)pn.style.zoom=1/z;}}"
            "fit();if(!window.__dsFit){window.__dsFit=new ResizeObserver(function(){fit()});"
            "var m=document.querySelector('[data-testid=stMain]');if(m)window.__dsFit.observe(m);"
            "var s=document.querySelector('[data-testid=stSidebar]');if(s)window.__dsFit.observe(s);"
@@ -368,19 +378,19 @@ def updated_at() -> pd.Timestamp:
 
 
 PAGE_DESC = {
-    "Tổng quan thị trường": "Bức tranh chung về quy mô danh mục, mức độ khuyến mãi và cơ cấu nhóm hàng của 5 siêu thị "
-                            "trực tuyến.",
-    "Phân tích từng siêu thị": "Hồ sơ chi tiết của một siêu thị: quy mô, mức giá so với nơi khác, khuyến mãi và nhịp độ "
-                               "thay đổi giá.",
-    "So sánh siêu thị": "So sánh mặt bằng giá và mức khuyến mãi giữa các siêu thị theo nhóm hàng, hoặc đối chiếu trực "
-                        "tiếp hai siêu thị.",
-    "So giá cùng mặt hàng": "Đối chiếu giá của cùng một sản phẩm (cùng thương hiệu, loại, quy cách) được bán tại nhiều "
-                            "siêu thị.",
-    "Khuyến mãi": "Quy mô, mức giảm và các sản phẩm giảm giá sâu nhất tại lần thu thập được chọn.",
-    "Biến động & nhịp độ giá": "Diễn biến tăng / giảm giá theo ngày và tần suất đổi giá, khuyến mãi của từng siêu thị.",
-    "Menu chuỗi F&B": "Thực đơn, combo và mức giá của 3 chuỗi F&B: Lotteria, Domino's Pizza và The Coffee House.",
-    "Giám sát vận hành": "Tình trạng các lượt thu thập, khối lượng dữ liệu và kết quả kiểm thử chất lượng của pipeline.",
-    "Tài khoản & phân quyền": "Vai trò, quyền truy cập từng trang và danh sách tài khoản người dùng.",
+    "Tổng quan thị trường": "Quy mô danh mục, tỉ lệ khuyến mãi và cơ cấu nhóm hàng của 5 siêu thị.",
+    "Phân tích từng siêu thị": "Hồ sơ một siêu thị: quy mô, vị thế giá, khuyến mãi, nhịp độ đổi giá.",
+    "So sánh siêu thị": "Đơn giá chuẩn và khuyến mãi theo nhóm hàng; so sánh cặp siêu thị.",
+    "So giá cùng mặt hàng": "Giá cùng một sản phẩm (thương hiệu, loại, quy cách) giữa các siêu thị.",
+    "Khuyến mãi": "Quy mô, phân bố mức giảm và sản phẩm có mức giảm cao nhất.",
+    "Biến động & nhịp độ giá": "Biến động giá theo ngày, tần suất đổi giá và chu kỳ khuyến mãi.",
+    "Menu chuỗi F&B": "Thực đơn, combo và phân bố giá của Lotteria, Domino's Pizza, The Coffee House.",
+    "Tổng quan hàng hóa": "Tín hiệu phi giá: tồn kho, biến động danh mục, lượt xem.",
+    "Tình trạng hết hàng": "Tỉ lệ đứt hàng tại điểm bán cố định (Co.op, Kingfood, Lotte) và nguồn cung thay thế.",
+    "Sản phẩm mới & ngừng bán": "Biến động danh mục: sản phẩm mới và ngừng bán.",
+    "Mức độ quan tâm": "Lượt xem/ngày của sản phẩm Lotte Mart – chỉ báo nhu cầu.",
+    "Giám sát vận hành": "Trạng thái thu thập, khối lượng dữ liệu và kiểm thử chất lượng pipeline.",
+    "Tài khoản & phân quyền": "Vai trò, quyền truy cập theo trang và tài khoản.",
 }
 
 

@@ -110,10 +110,10 @@ def render():
     with ui.card():
         if picks:
             ui.card_title(f"{ui.num(len(moved))} sản phẩm: {' · '.join(picks)}",
-                          "Xếp theo độ lớn % thay đổi, cả tăng lẫn giảm")
+                          "Theo |% thay đổi| giảm dần")
             ui.drill_chips(chips)
         else:
-            ui.card_title("100 sản phẩm thay đổi giá nhiều nhất", "Xếp theo độ lớn % thay đổi, cả tăng lẫn giảm")
+            ui.card_title("Top 100 theo |% thay đổi giá|")
         movers = moved.reindex(moved["price_change_pct"].abs().sort_values(ascending=False).index).head(100)
         view = movers[["product_name", "category_name", "prev_price_vnd", "price_vnd", "price_change_pct",
                        "promo_change_type", "product_url"]].copy()
@@ -137,7 +137,7 @@ def render():
             note=f"Toàn bộ {len(full)} sản phẩm đổi giá (bảng trên màn hình chỉ hiện 100 thay đổi lớn nhất)")
 
     with ui.card():
-        ui.card_title("Lịch sử giá một sản phẩm", "Gõ một phần tên rồi chọn sản phẩm")
+        ui.card_title("Chuỗi thời gian giá một sản phẩm")
         kw = st.text_input("Tìm sản phẩm", placeholder="ví dụ: sữa tươi, kiwi, nước mắm", key="kw",
                            icon=":material/search:")
         if kw:

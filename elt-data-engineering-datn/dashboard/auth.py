@@ -62,6 +62,10 @@ PAGE_ROLES = {
     "khuyen_mai":    ANALYSTS | {"dinh_gia", "marketing", "sales"},
     "bien_dong_gia": ANALYSTS | {"dinh_gia", "marketing", "tai_chinh"},
     "menu_fnb":      ANALYSTS | {"marketing", "fnb"},
+    "hang_hoa":      ANALYSTS | {"dinh_gia", "marketing", "sales"},
+    "het_hang":      ANALYSTS | {"dinh_gia", "sales"},          # thu mua: đứt hàng; cửa hàng: hàng đối thủ hết
+    "chung_loai":    ANALYSTS | {"dinh_gia", "marketing"},      # danh mục hàng của đối thủ
+    "quan_tam":      ANALYSTS | {"dinh_gia", "marketing"},
     "chat_luong":    {"admin"},
     "phan_quyen":    {"admin"},
 }

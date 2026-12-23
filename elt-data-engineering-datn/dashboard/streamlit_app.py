@@ -32,6 +32,10 @@ PAGES = [
     ("Phân tích giá", "khuyen_mai", "Khuyến mãi", ":material/sell:"),
     ("Phân tích giá", "bien_dong_gia", "Biến động & nhịp độ giá", ":material/trending_up:"),
     ("Phân tích giá", "menu_fnb", "Menu F&B", ":material/lunch_dining:"),
+    ("Phân tích hàng hóa", "hang_hoa", "Tổng quan hàng hóa", ":material/inventory_2:"),
+    ("Phân tích hàng hóa", "het_hang", "Tình trạng hết hàng", ":material/remove_shopping_cart:"),
+    ("Phân tích hàng hóa", "chung_loai", "Sản phẩm mới & ngừng bán", ":material/swap_vert:"),
+    ("Phân tích hàng hóa", "quan_tam", "Mức độ quan tâm", ":material/visibility:"),
     ("Quản trị", "chat_luong", "Giám sát vận hành", ":material/monitor_heart:"),
     ("Quản trị", "phan_quyen", "Tài khoản & phân quyền", ":material/admin_panel_settings:"),
 ]

@@ -27,7 +27,7 @@ def render():
     missing = [s for s in ui.SUPERMARKETS if s not in present]
     if d != LATEST and missing:
         st.caption(f":material/info: Ngày {d:%d/%m} chưa có dữ liệu của **{', '.join(missing)}** "
-                   f"(chưa tới lượt thu thập hoặc máy tắt hôm đó) – chọn “{LATEST}” để so sánh đủ.")
+                   f"– chọn “{LATEST}” để so sánh đủ.")
     sites = selected_sites(present)
     only_all = st.toggle("Chỉ nhóm có ở mọi siêu thị đã chọn", value=False, key="only_all")
 
@@ -65,14 +65,13 @@ def render():
             dict(label="Chênh lệch cao nhất / thấp nhất", value=ui.pct(spread.median(), 0, sign=True),
                  sub="trung vị các nhóm hàng"),
         ])
-        st.caption("Đơn giá trung vị cả nhóm phản ánh cơ cấu mặt hàng mỗi nơi bán; muốn so đúng một món, xem trang "
-                   "**So giá cùng mặt hàng**.")
+        st.caption("Đơn giá trung vị nhóm chịu ảnh hưởng cơ cấu mặt hàng; so cùng sản phẩm: **So giá cùng mặt hàng**.")
 
     left, right = st.columns([3, 2], gap="medium") if show_index else (st.container(), None)
     with ui.card(parent=left, height="stretch"):
         unit_note = {"median_price_per_kg": " · chỉ tính nhóm hàng mà đa số sản phẩm bán theo kg",
                      "median_price_per_litre": " · chỉ tính nhóm hàng mà đa số sản phẩm bán theo lít"}.get(col, "")
-        ui.card_title(label + " theo nhóm hàng", "Rê chuột để xem giá trị" + unit_note, click="Bấm để xem sản phẩm")
+        ui.card_title(label + " theo nhóm hàng", unit_note.lstrip(" ·") or None, click="Bấm để lọc")
         hb = ui.hbar_sites(cw, "category_name", cols, formatter=fmt,
                            axis_formatter={"money": "compact", "pct": "percent"}.get(kind))
         for se in hb["series"]:
@@ -88,8 +87,8 @@ def render():
     if show_index:
         with ui.card(parent=right, height="stretch"):
             ui.card_title("Chỉ số đơn giá theo nhóm hàng",
-                          "100 = trung vị các siêu thị trong nhóm · dưới 100 = thấp hơn, trên 100 = cao hơn",
-                          click="Bấm để xem sản phẩm")
+                          "100 = trung vị các siêu thị trong nhóm",
+                          click="Bấm để lọc")
             long = index.reset_index().melt(id_vars="category_name", var_name="site_name", value_name="idx").dropna()
             cats = wide["category_name"].tolist()
             # Ô màu đậm (xa mức 100) dùng chữ trắng, ô nhạt dùng chữ tối để luôn đọc được
@@ -131,7 +130,7 @@ def render():
                       order by t.std_unit_price_vnd nulls last, t.price_vnd""", p_cat, p_site, *params)
         with ui.card(stripe=ui.site_color(p_site)):
             ui.card_title(f"{p_cat} tại {p_site}: {ui.num(len(prods))} sản phẩm",
-                          "Xếp theo đơn giá chuẩn tăng dần (rẻ nhất trước)")
+                          "Theo đơn giá chuẩn tăng dần")
             ui.drill_chips([(f"{p_cat} tại {p_site}", [f"ss_bar_{col}", f"ss_hm_{col}"])])
             prods["meta"] = prods.apply(lambda r: f"{ui.vnd(r.std_unit_price_vnd)}/{r.std_unit}"
                                         if pd.notna(r.std_unit_price_vnd) else "", axis=1)
@@ -147,7 +146,7 @@ def render():
     # ---------------------------------------------------------------- tìm một sản phẩm ở mọi siêu thị
     with ui.card():
         ui.card_title("Tra cứu đơn giá theo tên sản phẩm",
-                      "Gõ một phần tên – so đơn giá chuẩn (đ/kg, đ/lít, đ/đơn vị) giữa các siêu thị, lần thu thập mới nhất")
+                      "Đơn giá chuẩn (đ/kg, đ/lít, đ/đơn vị) · lần thu thập mới nhất")
         kw = st.text_input("Tên sản phẩm", placeholder="ví dụ: sữa tươi, trứng gà, nước mắm, gạo ST25",
                            key="cmp_search", icon=":material/search:")
         if kw:

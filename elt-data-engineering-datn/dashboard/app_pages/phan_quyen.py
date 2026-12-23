@@ -14,6 +14,8 @@ ui.page_header("Tài khoản & phân quyền", eyebrow="Quản trị")
 PAGE_TITLES = {"gioi_thieu": "Giới thiệu", "tong_quan": "Tổng quan", "thuong_hieu": "Phân tích từng siêu thị", "so_sanh": "So sánh siêu thị",
                "cung_san_pham": "So giá cùng mặt hàng", "khuyen_mai": "Khuyến mãi",
                "bien_dong_gia": "Biến động & nhịp độ giá", "menu_fnb": "Menu F&B",
+               "hang_hoa": "Tổng quan hàng hóa", "het_hang": "Tình trạng hết hàng",
+               "chung_loai": "Sản phẩm mới & ngừng bán", "quan_tam": "Mức độ quan tâm",
                "chat_luong": "Giám sát vận hành", "phan_quyen": "Tài khoản & phân quyền"}
 users = load_users()
 by_role: dict[str, list[str]] = {}

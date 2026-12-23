@@ -25,8 +25,7 @@ def render():
         hm = dyn.assign(label=dyn["pct_price_changed"].map(lambda v: ui.pct(v, 1)))
         pk = hm.loc[hm["pct_price_changed"].idxmax()]
         ui.card_title(f"Đợt đổi giá lớn nhất: {pk.site_name} ngày {pk.ngay} ({ui.pct(pk.pct_price_changed, 1)} sản phẩm)",
-                      "Tỉ lệ sản phẩm đổi giá so với ngày liền trước – ô đậm là ngày đổi giá hàng loạt "
-                      "(thường trùng ngày đổi chương trình khuyến mãi)")
+                      "Tỉ lệ sản phẩm đổi giá so với ngày liền trước")
         ui.chart({
             "dataset": {"source": hm[["ngay", "site_name", "pct_price_changed", "label", "n_price_changed",
                                       "n_promo_start", "n_promo_end", "n_compared"]]},
@@ -49,7 +48,7 @@ def render():
     # ---------------------------------------------------------------- bắt đầu / hết khuyến mãi theo ngày
     with ui.card(parent=left, height="stretch"):
         ui.card_title("Sản phẩm bắt đầu và hết khuyến mãi theo ngày",
-                      "Phía trên: bắt đầu giảm giá · phía dưới: hết giảm giá")
+                      "Trên: bắt đầu · dưới: kết thúc")
         site = st.segmented_control("Siêu thị", sites, default=sites[0], required=True, key="nd_site")
         one = dyn[dyn["site_name"] == site].assign(het=lambda x: -x["n_promo_end"])
         ui.chart({
@@ -72,7 +71,7 @@ def render():
         n_all = int(q("select count(distinct snapshot_date) as n from marts.fct_price_daily")["n"].iloc[0])
         n = st.slider("Số ngày gần nhất", 3, max(3, min(n_all, 30)), min(7, max(3, n_all)), key="nd_days")
         ui.card_title(f"Tỉ lệ sản phẩm đổi giá ít nhất một lần trong {n} ngày",
-                      f"Chỉ tính sản phẩm có mặt đủ {n} ngày gần nhất (số trong ngoặc) – càng cao, giá càng hay đổi")
+                      f"Sản phẩm có mặt đủ {n} ngày (n trong ngoặc)")
         st_ = q("""
             with last as (select distinct snapshot_date as d from marts.fct_price_daily order by d desc limit ?),
             p as (
@@ -102,8 +101,7 @@ def render():
 
     # ---------------------------------------------------------------- độ dài đợt khuyến mãi
     with ui.card():
-        ui.card_title("Độ dài một đợt khuyến mãi", "Đợt = các lần thu thập liên tiếp còn giảm giá. Chỉ đợt thấy được cả "
-                      "ngày bắt đầu lẫn ngày kết thúc mới đo được số ngày")
+        ui.card_title("Độ dài đợt khuyến mãi", "Chỉ đợt quan sát đủ hai đầu")
         ep = q("""select site_name, count(*) as dot,
                          count(*) filter (where started_before_tracking) as cat_dau,
                          count(*) filter (where is_ongoing) as dang_giam,
@@ -119,8 +117,7 @@ def render():
             "trung_vi": st.column_config.NumberColumn("Trung vị (ngày)", format="%.1f"),
             "dai_nhat": st.column_config.NumberColumn("Dài nhất (ngày)", format="%d")})
         first = pd.to_datetime(q("select min(snapshot_date) as d from marts.fct_price_daily")["d"].iloc[0])
-        st.caption(f":material/info: Dữ liệu bắt đầu từ {first:%d/%m/%Y}: đợt đã có từ ngày đầu hoặc vẫn đang diễn ra "
-                   "chưa biết độ dài thật, nên con số chỉ đáng tin khi cột *Đủ hai đầu* đủ lớn (cần vài tuần dữ liệu).")
+        st.caption(f":material/info: Dữ liệu từ {first:%d/%m/%Y}; đợt bị cắt ở hai đầu (censored) chưa đo được độ dài.")
         ui.excel_button(dyn, "Nhịp độ đổi giá theo ngày", {
             "snapshot_date": "Ngày", "site_name": "Siêu thị", "n_compared": "Sản phẩm so sánh được",
             "n_price_changed": "Đổi giá", "n_price_up": "Tăng giá", "n_price_down": "Giảm giá",

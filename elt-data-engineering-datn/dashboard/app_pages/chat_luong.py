@@ -26,7 +26,7 @@ meta = q("select max(exported_at) as t, sum(row_count) as n, count(*) as k from 
 
 # ---------------------------------------------------------------- KPI
 ui.kpi_tiles([
-    dict(label="Ngày vận hành liên tục", value=f"{streak} ngày", sub=f"từ {days[-streak]:%d/%m} – không ngắt quãng",
+    dict(label="Ngày vận hành liên tục", value=f"{streak} ngày", sub=f"từ {days[-streak]:%d/%m}",
          ),
     dict(label="Dòng nạp vào raw (tổng)", value=ui.num(df["rows_loaded"].sum()), sub=f"{len(days)} ngày · 8 website",
          spark=df.groupby("snapshot_date")["rows_loaded"].sum().tolist(), color=None),
@@ -34,7 +34,7 @@ ui.kpi_tiles([
          sub="đủ danh mục" if bad_today == 0 else f"{bad_today} danh mục lỗi / bỏ qua",
          spark=df.groupby("snapshot_date")["success_rate_pct"].mean().tolist(), color=None),
     dict(label=f"Thời gian thu thập {last_day:%d/%m}", value=ui.num(last["crawl_minutes"].sum(), 0) + " phút",
-         sub="cộng dồn 8 website (chạy song song 3 trình duyệt)",
+         sub="cộng dồn 8 website · 3 phiên song song",
          spark=df.groupby("snapshot_date")["crawl_minutes"].sum().tolist(), color=None),
 ])
 
@@ -77,7 +77,7 @@ for site in [s for s in ui.SITES if s in last.index]:
       <td class='n'>{ui.num(r.crawl_minutes, 1)}</td><td class='n'>{int(r.attempt_count)}</td><td class='n'>{cov}</td></tr>""")
 with ui.card():
     ui.card_title(f"Trạng thái thu thập ngày {last_day:%d/%m/%Y}",
-                  "Độ phủ = số sản phẩm lấy được / tổng số website công bố (chỉ web có công bố tổng số)")
+                  "Độ phủ = sản phẩm thu được ÷ tổng số website công bố")
     st.html("""<style>.stt{width:100%;border-collapse:collapse;font-size:13px}.stt th{text-align:left;font-weight:600;
       color:var(--subtle);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}.stt td{padding:8px;border-bottom:1px solid var(--line2);
       color:var(--text)}.stt .n{text-align:right;font-variant-numeric:tabular-nums}.stt th.n{text-align:right}</style>
@@ -88,7 +88,7 @@ with ui.card():
 # ---------------------------------------------------------------- Gantt trong ngày
 with ui.card():
     ui.card_title(f"Dòng thời gian thu thập ngày {last_day:%d/%m/%Y}",
-                  "Từ lúc bắt đầu danh mục đầu tiên đến lúc xong danh mục cuối cùng của mỗi website (giờ Việt Nam)")
+                  "Giờ Việt Nam")
     g = last.reset_index()[["site_name", "first_started_at", "last_finished_at"]].dropna()
     for c in ("first_started_at", "last_finished_at"):
         g[c] = pd.to_datetime(g[c], utc=True).dt.tz_convert("Asia/Ho_Chi_Minh")

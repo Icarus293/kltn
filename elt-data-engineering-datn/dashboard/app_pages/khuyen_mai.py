@@ -52,7 +52,7 @@ with ui.card(parent=right, height="stretch"):
                        fill_value=0)
     g = g.loc[g.sum(axis=1).sort_values(ascending=False).index].head(12).reset_index()
     ui.card_title(f"{g.iloc[0]['category_name']} có nhiều sản phẩm đang giảm giá nhất",
-                  "Số sản phẩm đang giảm giá theo nhóm hàng (12 nhóm nhiều nhất), cột chồng theo siêu thị",
+                  "Số sản phẩm giảm giá theo nhóm hàng · top 12",
                   click="Bấm để lọc")
     cols = [s for s in ui.SITES if s in g.columns]
     hb = ui.hbar_sites(g, "category_name", cols, stack=True)
@@ -80,16 +80,15 @@ with ui.card():
     top = drill.sort_values(["discount_pct", "discount_vnd"], ascending=False).head(50)
     if pick:
         ui.card_title(f"{ui.num(len(drill))} sản phẩm {' · '.join(pick)}",
-                      "Thẻ: sản phẩm giảm sâu nhất có ảnh · bảng: 50 sản phẩm có % giảm cao nhất")
+                      "Top 50 theo mức giảm")
         ui.drill_chips(chips)
         if drill.empty:
             st.info("Không có sản phẩm nào khớp cả hai phần đang chọn – bỏ bớt một chip ở trên.",
                     icon=":material/info:")
             st.stop()
     else:
-        ui.card_title(f"Giảm sâu nhất: {ui.pct(top['discount_pct'].iloc[0], 0)} – {top['product_name'].iloc[0]} "
-                      f"({top['site_name'].iloc[0]})", "Thẻ: 10 sản phẩm giảm sâu nhất có ảnh · bảng: 50 sản phẩm có % "
-                      "giảm cao nhất")
+        ui.card_title(f"Mức giảm cao nhất: {ui.pct(top['discount_pct'].iloc[0], 0)} – {top['product_name'].iloc[0]} "
+                      f"({top['site_name'].iloc[0]})", "Top 50 theo mức giảm")
     imgs = q("select product_key, image_url from marts.dim_product_image")
     withimg = (drill.sort_values(["discount_pct", "discount_vnd"], ascending=False).merge(imgs, on="product_key")
                .drop_duplicates("product_name"))

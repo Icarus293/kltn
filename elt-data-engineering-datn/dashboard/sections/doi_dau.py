@@ -94,7 +94,7 @@ def render():
       <div class='sd b' style='border-top-color:{col_b}'>{ui.brand_mark(b, 56)}
         <div class='nm'>{ui.esc(b)}<small>{ui.esc(ui.SITE_TAGLINE[b])}</small></div></div></div>
       {''.join(lines)}</div>""")
-    st.caption("Lần thu thập mới nhất của mỗi siêu thị; tỉ lệ giảm giá và đổi giá là trung bình các ngày.")
+    st.caption("Lần thu thập mới nhất; tỉ lệ giảm giá, đổi giá: trung bình theo ngày.")
 
     if match.empty:
         st.info("Hai siêu thị chưa có sản phẩm nào ghép được với nhau.")
@@ -121,7 +121,7 @@ def render():
         }, height=300, alt=f"Tỉ lệ sản phẩm giống nhau có giá thấp hơn giữa {a} và {b}")
 
     with ui.card(parent=right, height="stretch"):
-        ui.card_title("Các sản phẩm chênh lệch giá lớn nhất", "Ba sản phẩm mỗi chiều · nền tô màu = bên có giá thấp hơn")
+        ui.card_title("Các sản phẩm chênh lệch giá lớn nhất", "3 sản phẩm mỗi chiều · nền màu = bên giá thấp hơn")
         big = pd.concat([match.nsmallest(3, "gap"), match.nlargest(3, "gap")])
         out = []
 
@@ -152,8 +152,7 @@ def render():
         if len(g):
             lo, hi = g.iloc[0], g.iloc[-1]
             ui.card_title(f"Chênh lệch lớn nhất ở {hi.category_name if abs(hi.gap) >= abs(lo.gap) else lo.category_name}",
-                          f"Chênh lệch giá trung vị trên sản phẩm giống nhau, theo nhóm hàng (số trong ngoặc = số sản "
-                          f"phẩm) · thanh sang trái: {a} thấp hơn · sang phải: {b} thấp hơn")
+                          f"Chênh lệch trung vị theo nhóm hàng (n) · trái: {a} thấp hơn · phải: {b} thấp hơn")
         ui.chart({
             "grid": {"left": 8, "right": 36, "top": 8, "bottom": 8, "containLabel": True},
             "tooltip": {"trigger": "item"},

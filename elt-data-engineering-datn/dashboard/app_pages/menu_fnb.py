@@ -20,7 +20,7 @@ with ui.card():
     med = {c: allm.loc[(allm["site_name"] == c) & ~allm["is_combo"], "price_vnd"].median() for c in chains}
     hi_c = max(med, key=lambda c: med[c] or 0)
     ui.card_title(f"{hi_c} có giá món lẻ trung vị cao nhất ({ui.vnd(med[hi_c])})",
-                  "Lần thu thập mới nhất của mỗi chuỗi · giá trung vị món lẻ và combo (nghìn đồng)")
+                  "Giá trung vị món lẻ và combo (nghìn đồng)")
     st.html("<div class='ds-kpis'>" + "".join(
         f"<div class='ds-kpi'>{ui.brand_lockup(c, 32)}<div class='v' style='margin-top:10px'>"
         f"{len(allm[allm['site_name'] == c])} món</div><div class='s'>"
@@ -69,7 +69,7 @@ with ui.card(stripe=ui.site_color(chain)):
 
 left, right = st.columns([3, 2], gap="medium")
 with ui.card(parent=left, height="stretch"):
-    ui.card_title("Khoảng giá theo nhóm món", "Thanh = từ thấp nhất đến cao nhất · chấm = trung vị (nghìn đồng)",
+    ui.card_title("Khoảng giá theo nhóm món", "Min–max · chấm = trung vị (nghìn đồng)",
                   click="Bấm để lọc")
     g = (df.groupby("menu_group")["price_vnd"].agg(["min", "median", "max", "size"])
          .sort_values("median", ascending=False).reset_index())
@@ -130,7 +130,7 @@ if picks:
 per = df[df["serves_people"].notna()].sort_values("price_per_person_vnd")
 if not per.empty:
     with ui.card():
-        ui.card_title("Giá mỗi người của combo nhóm", "Combo có ghi khẩu phần (“2 NGƯỜI”…) – giá chia theo số người")
+        ui.card_title("Giá mỗi người của combo nhóm", "Combo có ghi khẩu phần")
         per = per.assign(ten=per["product_name"] + " · " + per["serving_text"])
         per["Giá / người (đ)"] = per["price_per_person_vnd"].round(-2)
         ui.chart({
@@ -144,7 +144,7 @@ if not per.empty:
         }, height=60 + 28 * len(per), alt="Giá mỗi người của các combo nhóm")
 
 with ui.card():
-    ui.card_title("Danh sách món", "Bảng đầy đủ, có thể tải Excel")
+    ui.card_title("Danh sách món")
     view = df.sort_values(["menu_group", "price_vnd"])[
         ["product_name", "menu_group", "is_combo", "serving_text", "price_vnd", "price_per_person_vnd",
          "list_price_vnd", "price_change_type", "product_url"]].copy()

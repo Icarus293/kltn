@@ -154,5 +154,4 @@ def render():
         st.dataframe(shown.style.apply(lambda col: ["background-color: rgba(15,118,110,0.18)" if low[i, shown.columns.get_loc(col.name)]
                                                     else "" for i in range(len(col))], axis=0),
                      alt="Giá từng món ở mỗi siêu thị")
-        st.caption("Giá bán ở lần thu thập mới nhất của mỗi siêu thị (đã gồm khuyến mãi, chưa gồm phí giao hàng). "
-                   "Sản phẩm giống nhau được ghép tự động theo tên và quy cách – có thể còn sai sót nhỏ.")
+        st.caption("Giá bán sau khuyến mãi, chưa gồm phí giao hàng · lần thu thập mới nhất · độ chính xác ghép ≈ 88%.")

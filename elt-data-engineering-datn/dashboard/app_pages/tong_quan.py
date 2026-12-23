@@ -96,14 +96,14 @@ dyn = dyn[dyn["site_name"].isin(CHOSEN)]
 dyn["ngay"] = pd.to_datetime(dyn["snapshot_date"]).dt.strftime("%d/%m")
 wide = dyn.pivot_table(index="ngay", columns="site_name", values="pct_discounted", sort=False).reset_index()
 last = dyn[dyn["snapshot_date"] == dyn["snapshot_date"].max()].sort_values("pct_discounted")
-ui.section("Khuyến mãi", "tỉ lệ sản phẩm đang giảm giá và mức giảm", 2)
+ui.section("Khuyến mãi", "tỉ lệ và mức giảm giá", 2)
 left, right = st.columns([3, 2], gap="medium")
 with left:
     with ui.card(height="stretch"):
         if len(last) >= 2:
             ui.card_title(f"{last.iloc[-1].site_name} giảm giá nhiều sản phẩm nhất ({ui.pct(last.iloc[-1].pct_discounted, 0)}), "
                           f"{last.iloc[0].site_name} ít nhất ({ui.pct(last.iloc[0].pct_discounted, 0)})",
-                          "Tỉ lệ sản phẩm đang giảm giá theo ngày, mỗi đường là một siêu thị")
+                          "Tỉ lệ sản phẩm giảm giá theo ngày")
         sites = [s for s in ui.SUPERMARKETS if s in wide.columns]
         frac = wide.copy()                         # tỉ lệ 0–1 -> định dạng "percent" kiểu Việt Nam (22,6%)
         frac[sites] = (frac[sites] / 100).round(4)
@@ -127,7 +127,7 @@ with right:
         promo["tier"] = promo["discount_tier"].str[3:].map(lambda s: "Giảm " + s)
         top_tier = promo.loc[promo["n"].idxmax()]
         ui.card_title(f"{ui.pct(100 * top_tier.n / promo['n'].sum(), 0)} sản phẩm khuyến mãi ở mức "
-                      f"{top_tier.tier.lower()}", f"{ui.num(promo['n'].sum())} sản phẩm đang giảm giá, chia theo mức giảm")
+                      f"{top_tier.tier.lower()}", f"Cơ cấu theo mức giảm · n = {ui.num(promo['n'].sum())}")
         ui.chart(ui.donut(promo[["tier", "n"]], "tier", "n", colors=ui.ordinal_colors(),
                           center_text=ui.num(promo["n"].sum()) + "\nsản phẩm"),
                  height=320, alt="Cơ cấu sản phẩm khuyến mãi theo mức giảm")
@@ -140,19 +140,18 @@ deals = q(f"""select f.product_name, f.site_name, f.price_vnd, f.list_price_vnd,
 deals = deals[deals["site_name"].isin(CHOSEN)].drop_duplicates("product_name")
 deals = deals.groupby("site_name", group_keys=False).head(2).sort_values("discount_pct", ascending=False)
 with ui.card():
-    ui.card_title("Ưu đãi sâu nhất của mỗi siêu thị",
-                  "Tối đa 2 sản phẩm mỗi siêu thị, giá bán từ 10.000đ")
+    ui.card_title("Mức giảm cao nhất theo siêu thị", "≤ 2 sản phẩm/siêu thị · giá ≥ 10.000đ")
     ui.product_cards(deals, limit=10)
 
 # ---------------------------------------------------------------- nhóm hàng
 cmp_ = q(f"""select category_name, site_name, product_count, discounted_share_pct, sort_order
             from marts.mart_category_compare f where {LCOND} order by sort_order""", *LPAR)
 cmp_ = cmp_[cmp_["site_name"].isin(CHOSEN)]
-ui.section("Nhóm hàng", "độ rộng chủng loại và mức khuyến mãi theo nhóm", 3)
+ui.section("Nhóm hàng", "độ rộng danh mục và tỉ lệ khuyến mãi", 3)
 tot = cmp_.groupby("category_name")["product_count"].sum().sort_values(ascending=False)
 with ui.card():
     ui.card_title(f"{tot.index[0]} và {tot.index[1]} là hai nhóm nhiều sản phẩm nhất",
-                  "Số sản phẩm theo nhóm hàng, cột chồng theo siêu thị", click="Bấm để xem sản phẩm giảm giá")
+                  "Số sản phẩm theo nhóm hàng", click="Bấm để lọc")
     w2 = (cmp_.pivot_table(index=["sort_order", "category_name"], columns="site_name", values="product_count")
           .reset_index().drop(columns="sort_order"))
     sites = [s for s in ui.SITES if s in w2.columns]
@@ -181,9 +180,8 @@ with ui.card():
 hm = cmp_.copy()
 top = hm.sort_values("discounted_share_pct", ascending=False).iloc[0]
 with ui.card():
-    ui.card_title(f"Khuyến mãi dày nhất: {top.category_name} tại {top.site_name} ({ui.pct(top.discounted_share_pct, 0)} "
-                  "sản phẩm đang giảm giá)", "Tỉ lệ sản phẩm đang giảm giá theo nhóm hàng và siêu thị – ô càng đậm càng "
-                  "nhiều khuyến mãi; ô trống = siêu thị không bán nhóm đó")
+    ui.card_title(f"Tỉ lệ khuyến mãi cao nhất: {top.category_name} tại {top.site_name} ({ui.pct(top.discounted_share_pct, 0)} "
+                  "sản phẩm)", "Tỉ lệ giảm giá theo nhóm hàng × siêu thị · ô trống = không kinh doanh")
     hm["label"] = hm["discounted_share_pct"].map(lambda v: ui.pct(v, 0))
     hm["fg"] = hm["discounted_share_pct"].map(lambda v: ui.T("on_high") if v >= 45 else ui.T("text"))
     order = hm.drop_duplicates("category_name").sort_values("sort_order")["category_name"].tolist()

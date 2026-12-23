@@ -61,8 +61,9 @@ SHORT_NAME = {"Bách Hóa Xanh": "BHX", "Lotte Mart": "Lotte", "Co.op Online": "
 
 # Trang nào dùng bộ lọc nào (tiêu đề trang ở st.navigation). Ngày chọn ở LỊCH DỮ LIỆU (khung phải, panel.py) – nơi
 # chọn ngày duy nhất; siêu thị chọn ở thanh bên trái. Trang không dùng bộ lọc thì không hiện bộ lọc đó.
-DATE_PAGES = {"Tổng quan", "Phân tích từng siêu thị", "So sánh siêu thị", "Khuyến mãi"}
-SITE_PAGES = {"Tổng quan", "So sánh siêu thị", "Khuyến mãi"}
+DATE_PAGES = {"Tổng quan", "Phân tích từng siêu thị", "So sánh siêu thị", "Khuyến mãi",
+              "Tổng quan hàng hóa", "Tình trạng hết hàng", "Sản phẩm mới & ngừng bán", "Mức độ quan tâm"}
+SITE_PAGES = {"Tổng quan", "So sánh siêu thị", "Khuyến mãi", "Tình trạng hết hàng", "Sản phẩm mới & ngừng bán"}
 
 
 def _keep_sites() -> None:

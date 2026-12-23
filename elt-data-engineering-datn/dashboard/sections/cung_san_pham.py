@@ -43,18 +43,18 @@ def render():
     best = by_site["index"].idxmin()
     spread = (g.groupby("group_id")["price"].max() / g.groupby("group_id")["price"].min() - 1) * 100
     ui.kpi_tiles([
-        dict(label="Sản phẩm so được", value=ui.num(g["group_id"].nunique()), sub="có ở ít nhất 2 siêu thị đang chọn"),
+        dict(label="Sản phẩm so được", value=ui.num(g["group_id"].nunique()), sub="có ở ≥ 2 siêu thị"),
         dict(label="Chỉ số giá thấp nhất", value=best,
              sub=f"chỉ số {ui.num(by_site.loc[best, 'index'], 1)} (100 = trung vị của sản phẩm)"),
         dict(label="Chênh lệch trung vị", value=ui.pct(spread.median(), 0, sign=True),
              sub="nơi giá cao nhất so với nơi giá thấp nhất"),
-        dict(label="Độ chính xác ghép sản phẩm", value="≈ 88%", sub="trên 140 cặp gán nhãn tay, ngưỡng 0,7"),
+        dict(label="Độ chính xác ghép sản phẩm", value="≈ 88%", sub="140 cặp gán nhãn · ngưỡng 0,7"),
     ])
 
     left, right = st.columns([1, 1], gap="medium")
     with ui.card(parent=left, height="stretch"):
         ui.card_title(f"{best} có chỉ số giá thấp nhất trên cùng mặt hàng ({ui.num(by_site.loc[best, 'index'], 1)})",
-                      "Trung vị của (giá tại siêu thị ÷ giá trung vị của sản phẩm) × 100 · dưới 100 = thấp hơn mặt bằng")
+                      "Trung vị (giá ÷ giá trung vị sản phẩm) × 100")
         data = by_site.reset_index()
         ui.chart({
             "tooltip": {"trigger": "axis"},
@@ -69,8 +69,8 @@ def render():
         }, height=60 + 44 * len(data), alt="Chỉ số giá cùng mặt hàng theo siêu thị")
     with ui.card(parent=right, height="stretch"):
         top_c = data.sort_values("cheapest").iloc[-1]
-        ui.card_title(f"{top_c.site_name} có giá thấp nhất ở {ui.pct(100 * top_c.cheapest, 0)} sản phẩm mình bán",
-                      "Trong các sản phẩm siêu thị có bán (và cũng có ở siêu thị khác), tỉ lệ siêu thị đó có giá thấp nhất")
+        ui.card_title(f"{top_c.site_name} có giá thấp nhất ở {ui.pct(100 * top_c.cheapest, 0)} sản phẩm",
+                      "Tỉ lệ sản phẩm có giá thấp nhất, trên sản phẩm ghép được")
         ui.chart({
             "tooltip": {"trigger": "item"},
             "grid": {"left": 8, "right": 52, "top": 8, "bottom": 8, "containLabel": True},
@@ -86,8 +86,7 @@ def render():
 
     # ---------------------------------------------------------------- bảng sản phẩm
     with ui.card():
-        ui.card_title("Bảng so giá từng sản phẩm", "Mỗi dòng một sản phẩm; ô trống = siêu thị không bán hoặc chưa ghép "
-                      "được")
+        ui.card_title("Bảng so giá từng sản phẩm", "Ô trống = không bán hoặc chưa ghép được")
         c1, c2 = st.columns([2, 1])
         kw = c1.text_input("Tìm sản phẩm", placeholder="ví dụ: hảo hảo, nước mắm, sữa tươi", key="match_kw",
                            icon=":material/search:")
@@ -118,4 +117,4 @@ def render():
         ui.excel_button(out, "So giá cùng mặt hàng",
                         note="Giá các cột siêu thị: đồng (giá bán thấp nhất của sản phẩm trong nhóm ở siêu thị đó). "
                              "Ghép tự động, độ chính xác ước tính ~88% – kiểm tra lại trước khi dùng.")
-        st.caption(f"{len(out):,} mặt hàng".replace(",", ".") + " · ghép tự động, khoảng 1/8 nhóm có thể ghép nhầm (khác hương vị, phiên bản)")
+        st.caption(f"{len(out):,} mặt hàng".replace(",", ".") + " · độ chính xác ghép ≈ 88%")

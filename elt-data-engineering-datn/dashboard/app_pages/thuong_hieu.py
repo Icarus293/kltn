@@ -79,14 +79,15 @@ st.html(f"""<style>
 </style>""")
 with st.container(key="bh"):
     st.html(f"""<img class='wm' src='{ui.logo_url(site)}' alt=''><div class='bh-in'>{ui.brand_mark(site, 84)}
-      <div><h2>{ui.esc(site)}</h2><p>{ui.esc(ui.SITE_TAGLINE[site])}</p></div></div>""")
+      <div><h2>{ui.esc(site)}</h2><p>{ui.esc(ui.SITE_TAGLINE[site])}</p>
+      <p style='font-size:13px'>Bối cảnh giá: {ui.esc(info.price_area)}</p></div></div>""")
     with st.container(horizontal=True, gap="small", key="bh_act"):
         st.link_button(info.website.replace("https://", "").rstrip("/"), info.website, icon=":material/open_in_new:",
                        help="Mở website gốc trong tab mới")
         with st.popover(f"Dữ liệu ngày {last_day:%d/%m/%Y}", icon=":material/calendar_month:"):
             st.markdown(f"**Lịch thu thập của {site}**")
             st.caption(f"{len(days_site)} lần thu thập, từ {days_site.snapshot_date.min():%d/%m} đến "
-                       f"{days_site.snapshot_date.max():%d/%m/%Y}. Rê chuột lên cột để xem số sản phẩm từng ngày.")
+                       f"{days_site.snapshot_date.max():%d/%m/%Y}.")
             ui.chart({
                 "grid": {"left": 4, "right": 8, "top": 30, "bottom": 4, "containLabel": True},
                 "tooltip": {"trigger": "axis"},
@@ -148,15 +149,14 @@ others = m[m["site"] != code].groupby("group_id")["price_vnd"].min()
 cmpm = mine_m.join(others.rename("other"), how="inner")
 cmpm["cheapest"] = cmpm["price_vnd"] <= cmpm["other"]
 cmpm["gap"] = (cmpm["price_vnd"] / cmpm["other"] - 1) * 100
-ui.section("Giá so với siêu thị khác", "chỉ so sản phẩm giống nhau (cùng thương hiệu, loại, quy cách)", 2)
+ui.section("Giá so với siêu thị khác", "cùng thương hiệu, loại, quy cách", 2)
 if cmpm.empty:
     st.caption("Chưa có sản phẩm ghép được với siêu thị khác.")
 else:
     with ui.card():
         ui.card_title(f"{site} có giá thấp nhất ở {ui.pct(100 * cmpm['cheapest'].mean(), 0)} trong "
                       f"{ui.num(len(cmpm))} sản phẩm cũng bán ở siêu thị khác",
-                      f"Mỗi thẻ là một nhóm hàng (từ 5 sản phẩm so được): tỉ lệ sản phẩm {site} có giá thấp nhất (gồm "
-                      "bằng giá) và chênh lệch trung vị so với nơi rẻ nhất còn lại. Ảnh: sản phẩm rẻ hơn nhiều nhất.")
+                      "Theo nhóm hàng (≥ 5 sản phẩm) · chênh lệch trung vị so với giá thấp nhất ở siêu thị khác")
         by = (cmpm.reset_index().groupby("category_name")
               .agg(n=("cheapest", "size"), rate=("cheapest", "mean"), gap=("gap", "median")).query("n >= 5")
               .sort_values("rate", ascending=False))
@@ -191,8 +191,7 @@ else:
     cmpm["other_site"] = best_other.reindex(cmpm.index).map(ui.SITE_NAME)
     with ui.card():
         ui.card_title("Tra cứu từng sản phẩm",
-                      f"Mỗi thanh là một sản phẩm, đo chênh lệch giá của {site} so với siêu thị rẻ nhất còn lại: "
-                      "thanh xanh hướng trái = rẻ hơn, thanh cam hướng phải = đắt hơn.", click="Bấm để xem chi tiết")
+                      "Chênh lệch giá so với giá thấp nhất ở siêu thị khác · trái = rẻ hơn, phải = đắt hơn", click="Bấm để xem")
         cats = by.index.tolist() or sorted(cmpm["category_name"].unique())
         sel = st.pills("Nhóm hàng", cats, default=cats[0], key="th_cmp_cat", label_visibility="collapsed") or cats[0]
         sub = cmpm[cmpm["category_name"] == sel].sort_values("gap").reset_index()   # rẻ hơn nhiều nhất ở trên cùng
@@ -258,8 +257,8 @@ else:
                 <span style='font-size:12px;color:var(--subtle)'>(rẻ nhất còn lại)</span><b>{ui.vnd(r.other)}</b></div>
               </div></div>""")
             if i is None:
-                st.caption("Đang hiện sản phẩm rẻ hơn nhiều nhất · bấm thanh khác để đổi.")
-        with st.expander(f"Bảng chi tiết {n_all} sản phẩm (sắp xếp, tìm kiếm được)", icon=":material/table:"):
+                st.caption("Mặc định: sản phẩm có chênh lệch âm lớn nhất.")
+        with st.expander(f"Bảng chi tiết · {n_all} sản phẩm", icon=":material/table:"):
             tbl = sub.sort_values("gap")[["image_url", "product_name", "price_vnd", "other", "other_site", "gap"]]
             st.dataframe(tbl, hide_index=True, column_config={
                 "image_url": st.column_config.ImageColumn("Ảnh", width="small"),
@@ -279,15 +278,15 @@ with left:
         tier["tier"] = "Giảm " + tier["discount_tier"].str[3:]
         main_tier = tier.loc[tier["n"].idxmax()] if len(tier) else None
         ui.card_title(f"Phần lớn ưu đãi ở mức {main_tier.tier.lower()} ({ui.pct(100 * main_tier.n / tier['n'].sum(), 0)})"
-                      if main_tier is not None else "Mức giảm giá", "Sản phẩm đang giảm giá chia theo mức giảm")
+                      if main_tier is not None else "Mức giảm giá", "Cơ cấu theo mức giảm")
         ui.chart(ui.donut(tier[["tier", "n"]], "tier", "n", colors=[ui.tint(color, a) for a in (0.3, 0.55, 0.8, 1)],
                           center_text=ui.num(len(promo)) + "\nsản phẩm"), height=300,
                  alt=f"Cơ cấu mức giảm giá của {site}")
 with right:
     with ui.card(height="stretch"):
         g = mine.sort_values("discounted_share_pct")
-        ui.card_title(f"{top_cat.category_name} là nhóm giảm giá dày nhất ({ui.pct(top_cat.discounted_share_pct, 0)})",
-                      "Tỉ lệ sản phẩm đang giảm giá theo nhóm hàng", click="Bấm để xem sản phẩm")
+        ui.card_title(f"{top_cat.category_name} có tỉ lệ khuyến mãi cao nhất ({ui.pct(top_cat.discounted_share_pct, 0)})",
+                      "Tỉ lệ giảm giá theo nhóm hàng", click="Bấm để lọc")
         cat_state = ui.chart({
             "grid": {"left": 8, "right": 52, "top": 4, "bottom": 4, "containLabel": True},
             "tooltip": {"trigger": "item"},
@@ -318,22 +317,21 @@ with ui.card():
     if pick_cat:                                   # drill-down từ biểu đồ nhóm hàng
         top = top[top["category_name"] == pick_cat]
         ui.card_title(f"{ui.num(len(top))} sản phẩm {pick_cat.lower()} đang giảm giá tại {site}",
-                      "Xếp theo mức giảm, sâu nhất trước")
+                      "Theo mức giảm giảm dần")
         ui.drill_chips([(pick_cat, f"th_cat_bar_{code}")])
         ui.product_cards(top, limit=20, show_site=False)
     else:
-        ui.card_title(f"Giảm sâu nhất tại {site}", "10 sản phẩm có mức giảm cao nhất")
+        ui.card_title(f"Mức giảm cao nhất tại {site}", "Top 10")
         ui.product_cards(top, limit=10, show_site=False)
 
 # ---------------------------------------------------------------- 04 nhịp độ giá
-ui.section("Nhịp độ giá", "so với lần thu thập trước của chính sản phẩm", 4)
+ui.section("Nhịp độ giá", "so với lần thu thập trước", 4)
 if len(dyn):
     dd = dyn.assign(ngay=pd.to_datetime(dyn["snapshot_date"]).dt.strftime("%d/%m"), down=-dyn["n_price_down"])
     peak = dd.loc[dd["n_price_changed"].idxmax()]
     with ui.card():
         ui.card_title(f"Ngày đổi giá nhiều nhất: {peak.ngay} ({ui.num(peak.n_price_changed)} sản phẩm, "
-                      f"{ui.pct(peak.pct_price_changed, 1)})", "Số sản phẩm tăng giá (▲, phía trên) và giảm giá (▼, phía "
-                      "dưới) theo ngày")
+                      f"{ui.pct(peak.pct_price_changed, 1)})", "Số sản phẩm tăng giá ▲ / giảm giá ▼")
         ui.chart({
             "legend": {"top": 0},
             "grid": {"left": 8, "right": 16, "top": 32, "bottom": 8, "containLabel": True},
@@ -352,8 +350,8 @@ with ui.card():
     days = [pd.Timestamp(x).strftime("%d/%m") for x in sorted(hm["snapshot_date"].unique())]
     order = hm.drop_duplicates("category_name").sort_values("sort_order")["category_name"].tolist()
     stable = (hm.groupby("category_name")["discounted_share_pct"].std().sort_values())
-    ui.card_title(f"Lịch khuyến mãi: {stable.index[-1]} thay đổi nhiều nhất giữa các ngày, {stable.index[0]} ổn định nhất",
-                  "Tỉ lệ sản phẩm đang giảm giá theo ngày và nhóm hàng – ô càng đậm càng nhiều khuyến mãi")
+    ui.card_title(f"Tỉ lệ khuyến mãi biến thiên lớn nhất: {stable.index[-1]}; ổn định nhất: {stable.index[0]}",
+                  "Tỉ lệ giảm giá theo ngày × nhóm hàng")
     ui.chart({
         "tooltip": {"formatter": "{b}"},
         "grid": {"left": 8, "right": 8, "top": 8, "bottom": 78, "containLabel": True},
@@ -399,6 +397,5 @@ with right:
                      and p.first_seen_date >= (select max(snapshot_date) - 6 from marts.fct_price_daily where site = ?)
                    order by p.first_seen_date desc, i.image_url is null, f.discount_pct desc""", code, first_day, code)
         new["site_name"] = site
-        ui.card_title(f"{ui.num(len(new))} sản phẩm mới xuất hiện trong 7 ngày gần nhất",
-                      "Sản phẩm lần đầu thấy trên website (không tính ngày đầu tiên theo dõi) và vẫn còn bán")
+        ui.card_title(f"{ui.num(len(new))} sản phẩm mới trong 7 ngày", "Lần đầu ghi nhận, còn đang bán")
         ui.product_cards(new, limit=6, show_site=False)
