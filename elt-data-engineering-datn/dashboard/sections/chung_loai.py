@@ -64,7 +64,7 @@ def render():
              sub=f"{ui.num(cnt.sum(axis=1).max())} sản phẩm mới + ngừng bán" if len(cur) else period),
     ])
     st.caption("Chỉ tính ngày thu thập đủ (≥ 90% trung vị). Ngừng bán = vắng ≥ k ngày, k chọn để tỉ lệ quay lại "
-               "< 10%: k = 3, GO! k = 7. Bách Hóa Xanh ẩn hàng hết nên không tính ngừng bán. Không gồm Kingfoodmart.")
+               "< 10%: k = 3, Co.op k = 5, GO! k = 7. Bách Hóa Xanh ẩn hàng hết nên không tính ngừng bán. Không gồm Kingfoodmart.")
 
     left, right = st.columns([2, 3], gap="medium")
     with ui.card(parent=left, height="stretch"):

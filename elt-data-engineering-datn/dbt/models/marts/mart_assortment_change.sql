@@ -2,13 +2,13 @@
 --   moi  : lần đầu xuất hiện, sau ngày theo dõi đầu tiên của web.
 --   ngung: vắng mặt ít nhất k lần thu thập đủ liên tiếp tính đến lần gần nhất (vắng tạm rồi quay lại thì không tính);
 --          change_date = ngày đầu tiên vắng mặt. k riêng từng web (var assort_min_absent), chọn là k nhỏ nhất để tỉ lệ
---          sản phẩm vắng >= k ngày rồi xuất hiện lại < 10% (đo 22/12/2026: Co.op 7%, Lotte 6% ở k=3; GO! 47% ở k=3,
---          7% ở k=7). Bách Hóa Xanh ẨN sản phẩm hết hàng nên vắng mặt != ngừng bán (k=10 vẫn 21% quay lại) ->
---          không sinh sự kiện ngừng bán cho BHX (null trong var), chỉ giữ sản phẩm mới.
+--          sản phẩm vắng >= k ngày rồi xuất hiện lại < 10% (đo lại 23/12/2026: Lotte 5,8% ở k=3; Co.op 14,3% ở k=3,
+--          7,7% ở k=5 – mẫu nhỏ, 2/14 và 1/13 SP; GO! 49% ở k=3, 1,8% ở k=7). Bách Hóa Xanh ẨN sản phẩm hết hàng nên
+--          vắng mặt != ngừng bán (k=10 vẫn 21% quay lại) -> không sinh sự kiện ngừng bán cho BHX (null trong var).
 -- Chỉ dùng các ngày thu thập ĐỦ của từng web (số sản phẩm >= 90% trung vị của web), để không nhầm "cào thiếu" với
 -- "ngừng bán". Bỏ Kingfoodmart: web chỉ tải được ~75% sản phẩm và tập tải được đổi theo ngày. GO! tính từ 12/12/2026
 -- (trước đó cách thu thập còn thay đổi). Chuỗi F&B: món mới / món bỏ khỏi menu.
-{% set min_absent = var('assort_min_absent', {'default': 3, 'sieuthigo': 7, 'bachhoaxanh': none}) %}
+{% set min_absent = var('assort_min_absent', {'default': 3, 'cooponline': 5, 'sieuthigo': 7, 'bachhoaxanh': none}) %}
 with obs as (
     select snapshot_date, site, product_key, category_group, null::text as menu_group, price_vnd
     from {{ ref('fct_price_daily') }}
