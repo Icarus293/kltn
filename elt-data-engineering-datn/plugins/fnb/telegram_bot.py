@@ -22,6 +22,7 @@ import psycopg2
 import requests
 
 from fnb.alerts import _configured_categories, build_digest, dec, esc, num
+from fnb.marts_db import rows as marts_rows   # dữ liệu giá: bản marts đã qua kiểm thử (DuckDB)
 
 API = "https://api.telegram.org/bot{token}/{method}"
 MAX_AGE_SECONDS = 120   # bỏ qua tin nhắn cũ hơn 2 phút (vd. tin gửi lúc bot đang tắt)
@@ -173,11 +174,12 @@ def cmd_status(_args: str) -> str:
 
 # --------------------------------------------------------------------------- /bantin
 def cmd_bantin(_args: str) -> str:
-    with warehouse() as conn:
-        d = rows(conn, """SELECT max(f.snapshot_date) FROM marts.fct_price_daily f
-                          JOIN marts.dim_site s ON s.site = f.site WHERE s.site_type = 'Siêu thị'""")[0][0]
-        if d is None:
-            return "Chưa có dữ liệu."
+    # ngày mới nhất của bản marts ĐÃ CÔNG BỐ (DuckDB, đã qua dbt_test) – không đọc marts trên PostgreSQL
+    d = marts_rows("""SELECT max(f.snapshot_date) FROM marts.fct_price_daily f
+                      JOIN marts.dim_site s ON s.site = f.site WHERE s.site_type = 'Siêu thị'""")[0][0]
+    if d is None:
+        return "Chưa có dữ liệu."
+    with warehouse() as conn:   # PostgreSQL chỉ để đọc nhật ký thu thập (số danh mục đã xong)
         return build_digest(conn, d) or "Chưa có dữ liệu."
 
 
@@ -207,17 +209,17 @@ def gia_text(args: str, label: str | None = None) -> str | None:
     cond = " AND ".join(["translate(lower(pr.product_name), %(vf)s, %(vt)s) LIKE %(w" + str(i) + ")s"
                          for i in range(len(words))])
     params = {"vf": VN_FROM, "vt": VN_TO, **{f"w{i}": f"%{w}%" for i, w in enumerate(words)}}
-    with warehouse() as conn:
-        found = rows(conn, f"""
-            SELECT s.site_name, pr.product_name, f.price_vnd, f.discount_pct, f.std_unit, f.std_unit_price_vnd,
-                   f.snapshot_date
-            FROM marts.fct_price_daily f
-            JOIN marts.dim_product pr ON pr.product_key = f.product_key
-            JOIN marts.dim_site s ON s.site = f.site
-            JOIN (SELECT site, max(snapshot_date) AS d FROM marts.fct_price_daily GROUP BY 1) l
-              ON l.site = f.site AND l.d = f.snapshot_date
-            WHERE {cond}
-            LIMIT 3000""", params)
+    # bản marts đã công bố (DuckDB, đã qua dbt_test); translate/lower/LIKE chạy như trên PostgreSQL
+    found = marts_rows(f"""
+        SELECT s.site_name, pr.product_name, f.price_vnd, f.discount_pct, f.std_unit, f.std_unit_price_vnd,
+               f.snapshot_date
+        FROM marts.fct_price_daily f
+        JOIN marts.dim_product pr ON pr.product_key = f.product_key
+        JOIN marts.dim_site s ON s.site = f.site
+        JOIN (SELECT site, max(snapshot_date) AS d FROM marts.fct_price_daily GROUP BY 1) l
+          ON l.site = f.site AND l.d = f.snapshot_date
+        WHERE {cond}
+        LIMIT 3000""", params)
     if not found:
         return None
     units = [r[4] for r in found if r[4]]

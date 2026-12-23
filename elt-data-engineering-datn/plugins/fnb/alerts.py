@@ -574,9 +574,13 @@ def _rows(conn, sql: str, params: dict) -> list[tuple]:
 
 
 def build_digest(conn, day: date) -> str | None:
-    """Bản tin từ tầng marts (đã qua kiểm thử) cho ngày `day`. None nếu ngày đó chưa có dữ liệu siêu thị."""
+    """Bản tin cho ngày `day`. Số liệu giá đọc từ bản marts ĐÃ CÔNG BỐ (DuckDB, chỉ thay khi dbt_test đạt – xem
+    fnb/marts_db.py); `conn` (PostgreSQL) chỉ dùng cho nhật ký thu thập raw._ingestion_log.
+    None nếu bản đã công bố chưa có dữ liệu siêu thị ngày đó (vd. dbt_test của ngày đó lỗi -> không gửi)."""
+    from fnb.marts_db import rows as marts_rows
+
     p = {"d": day}
-    per_site = _rows(conn, f"""
+    per_site = marts_rows(f"""
         SELECT f.site, s.site_name, count(*),
                100.0 * count(*) FILTER (WHERE f.is_discounted) / count(*),
                count(*) FILTER (WHERE f.price_change_type = 'tang_gia'),
@@ -589,7 +593,7 @@ def build_digest(conn, day: date) -> str | None:
     if not per_site:
         return None
     # số sản phẩm lần thu thập trước của từng siêu thị (để thấy dữ liệu có bị thiếu không)
-    prev = dict(_rows(conn, """
+    prev = dict(marts_rows("""
         SELECT f.site, count(*) FROM marts.fct_price_daily f
         JOIN (SELECT site, max(snapshot_date) AS d FROM marts.fct_price_daily
               WHERE snapshot_date < %(d)s GROUP BY 1) l ON l.site = f.site AND l.d = f.snapshot_date
@@ -598,11 +602,11 @@ def build_digest(conn, day: date) -> str | None:
         SELECT site, count(DISTINCT category) FROM raw._ingestion_log
         WHERE snapshot_date = %(d)s AND status = 'success' GROUP BY 1""", p))
     cfg = _configured_categories()
-    promos = _rows(conn, f"""
+    promos = marts_rows(f"""
         SELECT s.site_name, pr.product_name, f.price_vnd, f.list_price_vnd, f.discount_pct {FROM_TODAY}
           AND f.promo_change_type = 'bat_dau_khuyen_mai'
         ORDER BY f.discount_pct DESC, f.list_price_vnd DESC LIMIT 5""", p)
-    drops = _rows(conn, f"""
+    drops = marts_rows(f"""
         SELECT s.site_name, pr.product_name, f.prev_price_vnd, f.price_vnd, f.price_change_pct, f.promo_change_type
         {FROM_TODAY} AND f.price_change_type = 'giam_gia'
         ORDER BY f.price_change_pct ASC LIMIT 5""", p)
