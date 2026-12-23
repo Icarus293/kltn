@@ -30,6 +30,10 @@ renamed as (
         rating_count,
         view_count,
         store                                           as store_code,
+        -- nhãn "Tạm hết hàng" trên thẻ sản phẩm; parser chỉ giữ nhãn này trong card_text từ 16/12/2026 -> trước đó null
+        case when snapshot_date >= date '2026-12-16'
+             then (payload ->> 'card_text') ~ '(^|\| )(Tạm h|H)ết hàng( \||$)' end
+                                                        as is_out_of_stock,
 
         _loaded_at                                      as loaded_at,
         _run_id                                         as run_id

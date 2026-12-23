@@ -161,3 +161,73 @@ models:
     tests:
       - dbt_utils.expression_is_true:
           expression: "n_sites >= 2"
+
+  - name: mart_stock_status
+    description: "Còn / hết hàng của từng sản phẩm mỗi ngày ở các web hiện nhãn hết hàng (Co.op Online, Kingfoodmart, Lotte Mart từ 16/12/2026); hết từ ngày nào, bao nhiêu lần thu thập liên tiếp."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+      - dbt_utils.expression_is_true:
+          expression: "(is_out_of_stock and oos_since <= snapshot_date and oos_streak >= 1) or (not is_out_of_stock and oos_since is null)"
+    columns:
+      - name: site
+        tests:
+          - accepted_values:
+              values: ["cooponline", "kingfoodmart", "lottemart"]
+      - name: is_out_of_stock
+        tests: [not_null]
+      - name: stock_change
+        tests:
+          - accepted_values:
+              values: ["vua_het", "co_hang_lai"]
+      - name: oos_type
+        description: "tam_thoi = đứt hàng tạm thời; keo_dai = hết >= 7 lần liên tiếp hoặc hết từ ngày bắt đầu theo dõi (nhiều khả năng cửa hàng không kinh doanh). Null khi còn hàng."
+        tests:
+          - accepted_values:
+              values: ["tam_thoi", "keo_dai"]
+          - not_null:
+              config:
+                where: "is_out_of_stock"
+
+  - name: mart_assortment_change
+    description: "Sự kiện sản phẩm mới lên kệ (moi) / ngừng bán (ngung: vắng >= k lần thu thập đủ liên tiếp, k theo web: 3, GO! 7; BHX không có ngừng bán vì web ẩn hàng hết), chỉ tính trên ngày thu thập đủ; bỏ Kingfoodmart, GO! từ 12/12/2026; gồm cả món F&B."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [site, product_key, change_type]
+      - dbt_utils.expression_is_true:
+          expression: "(change_type = 'moi' and observed_date = change_date) or (change_type = 'ngung' and observed_date < change_date)"
+      - dbt_utils.expression_is_true:
+          expression: "not (site = 'bachhoaxanh' and change_type = 'ngung')"
+    columns:
+      - name: change_type
+        tests:
+          - accepted_values:
+              values: ["moi", "ngung"]
+      - name: site
+        tests:
+          - not_null
+          - dbt_utils.not_accepted_values:
+              values: ["kingfoodmart"]
+
+  - name: mart_product_interest
+    description: "Mức độ quan tâm (chỉ Lotte Mart): lượt xem cộng dồn công khai của từng sản phẩm và lượt xem mỗi ngày = hiệu số giữa hai lần thu thập."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key]
+      - dbt_utils.expression_is_true:
+          expression: "views_per_day >= 0"
+          config:
+            where: "views_per_day is not null"
+
+  - name: mart_stock_alternatives
+    description: "Kết hợp tín hiệu: sản phẩm hết hàng ở một siêu thị và nơi khác còn bán đúng sản phẩm đó (theo mart_product_match) cùng ngày, chênh giá theo đơn giá chuẩn; alt_rank = 1 là nơi rẻ nhất."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [snapshot_date, product_key, alt_product_key]
+      - dbt_utils.expression_is_true:
+          expression: "site <> alt_site and alt_rank >= 1 and alt_price_vnd > 0"
+    columns:
+      - name: stock_change
+        tests:
+          - accepted_values:
+              values: ["vua_het"]

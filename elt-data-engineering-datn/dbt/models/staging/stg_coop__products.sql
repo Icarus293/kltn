@@ -28,6 +28,7 @@ renamed as (
              then coalesce(discount_pct, round(100.0 * (list_price - price) / list_price, 1))
              else 0 end                                 as discount_pct,
         coalesce(list_price, price) > price             as is_discounted,
+        (payload ->> 'out_of_stock')::boolean           as is_out_of_stock,   -- nhãn "Tạm hết hàng" (cửa hàng đã chọn)
 
         _loaded_at                                      as loaded_at,
         _run_id                                         as run_id

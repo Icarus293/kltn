@@ -29,6 +29,9 @@ renamed as (
 
         promo_text,
         coalesce(promo_text like '%Đặt trước%', false)  as is_preorder,
+        -- nhãn "Hết hàng" trên thẻ sản phẩm (một ô riêng trong card_text, không lẫn với tên)
+        (payload ->> 'card_text') ~ '(^|\| )(Tạm h|H)ết hàng( \||$)'
+                                                        as is_out_of_stock,
         (payload ->> 'promo_sold')::int                 as promo_sold,
         (payload ->> 'promo_quota')::int                as promo_quota,
 

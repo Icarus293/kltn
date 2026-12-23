@@ -1,9 +1,9 @@
 site,ten_hien_thi,loai_hinh,website,khu_vuc_gia
-bachhoaxanh,Bách Hóa Xanh,Siêu thị,https://www.bachhoaxanh.com,Mặc định của website (chưa chọn vị trí giao)
-lottemart,Lotte Mart,Siêu thị,https://www.lottemart.vn,Kho vi-nsg
-lotteria,Lotteria,Chuỗi F&B,https://www.lotteria.vn,Toàn quốc (menu online)
-cooponline,Co.op Online,Siêu thị,https://cooponline.vn,Mặc định của website (chưa chọn địa chỉ giao)
-kingfoodmart,Kingfoodmart,Siêu thị,https://kingfoodmart.com,Mặc định của website (chưa chọn siêu thị)
-dominos,Domino's Pizza,Chuỗi F&B,https://dominos.vn,Toàn quốc (menu online)
+bachhoaxanh,Bách Hóa Xanh,Siêu thị,https://www.bachhoaxanh.com,Mặc định của website (không chọn vị trí giao hàng)
+lottemart,Lotte Mart,Siêu thị,https://www.lottemart.vn,Kho Nam Sài Gòn (vi-nsg) – chọn cố định
+lotteria,Lotteria,Chuỗi F&B,https://www.lotteria.vn,Menu online toàn quốc
+cooponline,Co.op Online,Siêu thị,https://cooponline.vn,Mặc định của website (không chọn địa chỉ; bộ giá sgc)
+kingfoodmart,Kingfoodmart,Siêu thị,https://kingfoodmart.com,Mặc định của website (không chọn cửa hàng)
+dominos,Domino's Pizza,Chuỗi F&B,https://dominos.vn,Menu online toàn quốc
 sieuthigo,Siêu thị GO!,Siêu thị,https://sieuthi-go.vn,Siêu thị GO! An Lạc (TP.HCM) – chọn cố định
-thecoffeehouse,The Coffee House,Chuỗi F&B,https://thecoffeehouse.com,Toàn quốc (menu online)
+thecoffeehouse,The Coffee House,Chuỗi F&B,https://thecoffeehouse.com,Menu online toàn quốc
