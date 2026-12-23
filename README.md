@@ -11,9 +11,9 @@ Hệ thống **tự động thu thập mỗi ngày giá sản phẩm công khai*
 |---|---|
 | Nguồn dữ liệu | **8 website**, **184 danh mục** |
 | Khối lượng | ~**36.600 sản phẩm/ngày**; **636.482 dòng** sau 19 ngày (03–21/12/2026) |
-| Biến đổi | dbt 4 tầng: **28 model**, 14 bảng marts, **128 kiểm tra** tự động |
+| Biến đổi | dbt 4 tầng: **32 model**, 18 bảng marts, **145 kiểm tra** tự động |
 | Ghép sản phẩm giữa siêu thị | ~**3.900 nhóm**, độ chính xác ≈ **88%** |
-| Phục vụ | Dashboard Streamlit **10 trang**, **10 vai trò**; bot Telegram |
+| Phục vụ | Dashboard Streamlit **14 trang**, **10 vai trò**; bot Telegram |
 
 ---
 
@@ -161,8 +161,8 @@ flowchart LR
 | `crawl_site` | Mỗi web một task (dynamic mapping), tối đa 3 web cùng lúc; lưu HTML gốc |
 | `parse_load_site` | Tách sản phẩm, nạp lại theo ngày (**idempotent**); một web lỗi không chặn web khác |
 | `check_anomalies` | Số sản phẩm sụt mạnh so với 7 ngày trước → cảnh báo Telegram |
-| `dbt_*` | Dựng 28 model, chạy 128 kiểm tra; lỗi → dừng, không nạp DuckDB |
-| `load_duckdb` | Chép 14 bảng marts sang DuckDB, đối soát số dòng rồi mới thay file |
+| `dbt_*` | Dựng 32 model, chạy 145 kiểm tra; lỗi → dừng, không nạp DuckDB |
+| `load_duckdb` | Chép 18 bảng marts sang DuckDB, đối soát số dòng rồi mới thay file |
 | `send_digest` | Gửi bản tin giá trong ngày qua Telegram |
 
 - **Lịch** `5 5-23 * * *`: lượt chính 05:05, các giờ sau chỉ cào phần còn thiếu hoặc lỗi.
@@ -232,6 +232,10 @@ flowchart LR
 | `mart_promotion`, `mart_promo_episode` | Sản phẩm đang giảm giá, các đợt khuyến mãi |
 | `mart_price_dynamics` | Nhịp độ đổi giá theo ngày |
 | `mart_fnb_menu` | Menu F&B: combo / món lẻ, giá mỗi người |
+| `mart_stock_status` | Còn / hết hàng từng sản phẩm mỗi ngày (Co.op, Kingfood, Lotte) |
+| `mart_stock_alternatives` | Hàng hết ở một siêu thị – nơi khác còn bán cùng sản phẩm, chênh giá |
+| `mart_assortment_change` | Sản phẩm mới lên kệ / ngừng bán (ngưỡng vắng mặt riêng từng web; BHX không tính ngừng bán) |
+| `mart_product_interest` | Lượt xem mỗi ngày của sản phẩm Lotte Mart (mức độ quan tâm) |
 | `mart_crawl_quality` | Chất lượng thu thập từng web |
 | `mart_product_pairs`, `mart_product_match` | Ghép cùng một sản phẩm giữa các siêu thị |
 
@@ -274,6 +278,10 @@ Kết quả: ~3.900 nhóm; **độ chính xác ≈ 88%**, độ bao phủ ≈ 62
 | Khuyến mãi | Bậc giảm giá, nhóm giảm nhiều, sản phẩm giảm sâu nhất |
 | Biến động giá | Tăng / giảm theo nhóm, lịch sử giá một sản phẩm, tần suất đổi giá |
 | Menu F&B | So sánh 3 chuỗi, thực đơn có ảnh, combo so với món lẻ |
+| Tổng quan hàng hóa | Website nào có tín hiệu nào ngoài giá, KPI hết hàng / mới / ngừng bán / lượt xem |
+| Tình trạng hết hàng | Tỉ lệ đứt hàng (tách hết hàng tạm thời / kéo dài), mới hết / có hàng trở lại (Co.op, Kingfood, Lotte); nguồn cung thay thế ở siêu thị khác và chênh lệch đơn giá |
+| Sản phẩm mới & ngừng bán | Sản phẩm mới lên kệ / ngừng bán theo website, ngày, nhóm hàng |
+| Mức độ quan tâm | Lượt xem mỗi ngày của sản phẩm Lotte Mart |
 | Giám sát vận hành | Tỉ lệ thu thập thành công, thời gian cào, số dòng nạp |
 | Tài khoản & phân quyền | Ma trận vai trò × trang |
 
@@ -283,12 +291,12 @@ Có giao diện sáng / tối, bấm biểu đồ để lọc (drill-down), lị
 
 | Vai trò | Dành cho | Trang được xem | Xuất Excel |
 |---|---|---|---|
-| `admin` | Data Engineer | Tất cả 10 trang | ✓ |
+| `admin` | Data Engineer | Tất cả 14 trang | ✓ |
 | `lanh_dao` | Ban lãnh đạo | Mọi trang phân tích | – |
 | `da` / `ba` | Data / Business Analyst | Mọi trang phân tích | ✓ |
-| `dinh_gia` | Định giá & thu mua | Tổng quan, từng siêu thị, so sánh, so giá, khuyến mãi, biến động | ✓ |
-| `marketing` | Marketing | Tổng quan, từng siêu thị, khuyến mãi, biến động, menu F&B | ✓ |
-| `sales` | Kinh doanh, cửa hàng | Tổng quan, từng siêu thị, so giá, khuyến mãi | – |
+| `dinh_gia` | Định giá & thu mua | Tổng quan, từng siêu thị, so sánh, so giá, khuyến mãi, biến động, cả 4 trang hàng hóa | ✓ |
+| `marketing` | Marketing | Tổng quan, từng siêu thị, khuyến mãi, biến động, menu F&B, hàng hóa (trừ hết hàng) | ✓ |
+| `sales` | Kinh doanh, cửa hàng | Tổng quan, từng siêu thị, so giá, khuyến mãi, tổng quan hàng hóa, hết hàng | – |
 | `tai_chinh` | Tài chính – kế toán | Tổng quan, so sánh, so giá, biến động | ✓ |
 | `fnb` | Kinh doanh F&B | Tổng quan, menu F&B | ✓ |
 | `viewer` | Khách xem thử | Giới thiệu, tổng quan, từng siêu thị | – |
@@ -344,7 +352,7 @@ elt-data-engineering-datn/
 ├── dags/            crawl_fnb, transform_only, maintenance_cleanup, smoke_test
 ├── plugins/fnb/     crawler (1 module / website), nạp dữ liệu, DuckDB, Telegram, dọn dẹp
 ├── dbt/             models (staging, intermediate, marts), seeds, tests
-├── dashboard/       ứng dụng Streamlit (10 trang)
+├── dashboard/       ứng dụng Streamlit (14 trang)
 ├── scripts/         tiện ích bổ sung dữ liệu cũ
 ├── tests/           kiểm thử đơn vị crawler
 └── docs/            tài liệu bot Telegram
@@ -363,7 +371,7 @@ elt-data-engineering-datn/
 **Hướng phát triển:**
 - Chạy trên máy chủ 24/7, link cố định bằng tên miền riêng.
 - Cải thiện ghép sản phẩm bằng thương hiệu và học máy.
-- Khai thác thêm tình trạng hết hàng và biến động chủng loại hàng.
+- Lấy thêm tín hiệu bán chạy (sắp xếp "bán chạy" của Co.op, Bách Hóa Xanh) khi mở rộng crawler.
 
 ---
 
