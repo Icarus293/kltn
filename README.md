@@ -387,3 +387,7 @@ elt-data-engineering-datn/
 ---
 
 **Tác giả:** Ngô Anh Tuấn – Khóa luận tốt nghiệp, Trường Đại học Văn Lang.
+
+**Giấy phép:** mã nguồn phát hành theo [MIT](LICENSE). Giấy phép không áp dụng cho dữ liệu lấy từ các website
+(gồm mẫu HTML thử nghiệm ngày 02/12/2026 và tên sản phẩm trong các tệp seed); dữ liệu này thuộc về các doanh nghiệp
+tương ứng và chỉ dùng trong phạm vi khóa luận.
