@@ -41,6 +41,10 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: 4
     AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: 60
     AIRFLOW__SCHEDULER__PARSING_PROCESSES: 2
+    # Mặc định 50s: máy rớt mạng >50s (DNS Docker lỗi, tiến trình đọc DAG không ghi được DB) là Airflow
+    # coi DAG "đã bị xóa khỏi file", gỡ khỏi serialized_dag và đánh failed các task đang chờ (24 và 25/12).
+    # Nâng lên 30 phút: chịu được mất mạng ngắn; xóa DAG thật thì chậm 30 phút mới ẩn - không ảnh hưởng.
+    AIRFLOW__SCHEDULER__STALE_DAG_THRESHOLD: 1800
     # Airflow connection tới DB warehouse (conn_id = postgres_warehouse)
     AIRFLOW_CONN_POSTGRES_WAREHOUSE: postgres://${WAREHOUSE_USER:-warehouse}:${WAREHOUSE_PASSWORD:-warehouse}@postgres:5432/${WAREHOUSE_DB:-warehouse}
     # Google credentials (service account JSON đặt trong ./keys)

@@ -131,7 +131,7 @@ def require_login():
         left, right = st.columns([1.1, 1], gap="small")
         with left, st.container(key="lg_left"):
             st.html("""<div class='lgl'>
-              <div class='brand'><img src='app/static/logos/vlu.png' alt=''><span>ĐỒ ÁN TỐT NGHIỆP<br>
+              <div class='brand'><img src='app/static/logos/vlu.png' alt=''><span>KHÓA LUẬN TỐT NGHIỆP<br>
                 TRƯỜNG ĐẠI HỌC VĂN LANG</span></div>
               <div class='tag'>Hệ thống ELT phân tích<br><em>dữ liệu giá thương mại điện tử</em></div></div>""")
         with right, st.container(key="lg_card"):

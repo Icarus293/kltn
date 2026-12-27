@@ -71,7 +71,10 @@ def _token() -> str:
 
 
 def call(method: str, http_timeout: int = 30, **params):
-    r = requests.post(API.format(token=_token(), method=method), json=params, timeout=http_timeout)
+    try:
+        r = requests.post(API.format(token=_token(), method=method), json=params, timeout=http_timeout)
+    except requests.RequestException as exc:   # thông báo lỗi của requests chứa cả URL (có token) -> che đi
+        raise RuntimeError(f"{method}: {type(exc).__name__}: {str(exc).replace(_token(), '***')[:300]}") from None
     data = r.json()
     if not data.get("ok"):
         raise RuntimeError(f"{method}: {data.get('description')}")   # không in URL (chứa token)

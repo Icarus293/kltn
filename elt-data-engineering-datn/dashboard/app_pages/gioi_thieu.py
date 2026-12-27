@@ -186,7 +186,7 @@ with st.container(key="herobox"):
     top_l, top_r = st.columns([3, 1.3], vertical_alignment="bottom")
     with top_l:
         st.html(f"""<div class='hz-top'><div class='ey'><img src='{ui.VLU_LOGO}' alt='Trường Đại học Văn Lang'>
-          <span>ĐỒ ÁN TỐT NGHIỆP<br>TRƯỜNG ĐẠI HỌC VĂN LANG</span></div>
+          <span>KHÓA LUẬN TỐT NGHIỆP<br>TRƯỜNG ĐẠI HỌC VĂN LANG</span></div>
           <h1>Hệ thống ELT thu thập và phân tích <em>dữ liệu giá thương mại điện tử</em></h1>
           <p>Tự động thu thập giá công khai hằng ngày từ 5 siêu thị trực tuyến và 3 chuỗi F&amp;B, phục vụ phân tích
           và hỗ trợ ra quyết định kinh doanh.</p></div>""")
