@@ -10,9 +10,9 @@ Hệ thống **tự động thu thập mỗi ngày giá sản phẩm công khai*
 | Chỉ số | Giá trị |
 |---|---|
 | Nguồn dữ liệu | **8 website**, **184 danh mục** |
-| Khối lượng | ~**36.600 sản phẩm/ngày**; **636.482 dòng** sau 19 ngày (03–21/12/2026) |
-| Biến đổi | dbt 4 tầng: **32 model**, 18 bảng marts, **145 kiểm tra** tự động |
-| Ghép sản phẩm giữa siêu thị | ~**3.900 nhóm**, độ chính xác ≈ **88%** |
+| Khối lượng | ~**36.500 dòng/ngày**; **856.006 dòng** sau 25 ngày (03–27/12/2026) |
+| Biến đổi | dbt 4 tầng: **32 model**, 18 bảng marts, **146 kiểm tra** tự động |
+| Ghép sản phẩm giữa siêu thị | **3.830 nhóm**, độ chính xác ≈ **88%** |
 | Phục vụ | Dashboard Streamlit **14 trang**, **10 vai trò**; bot Telegram |
 
 ---
@@ -101,6 +101,8 @@ Lưu HTML gốc tách khỏi bước tách dữ liệu nên khi sửa parser ch�
 | `elt-telegram-bot` | Bot Telegram | – |
 | `elt-tunnel`, `elt-tunnel-airflow` | (tùy chọn) link công khai qua Cloudflare Quick Tunnel | – |
 
+Mọi cổng chỉ mở trên `127.0.0.1`; truy cập từ ngoài đi qua tunnel (dashboard có đăng nhập).
+
 ---
 
 ## 3. Công nghệ
@@ -122,16 +124,16 @@ môi trường.
 
 ## 4. Nguồn dữ liệu và thu thập có trách nhiệm
 
-| Website | Loại | Danh mục | Sản phẩm/ngày* |
+| Website | Loại | Danh mục | Dòng / sản phẩm* |
 |---|---|---|---|
-| **Co.op Online** | Siêu thị | 44 | ~11.700 |
-| **Lotte Mart** (kho `vi-nsg`) | Siêu thị | 17 | ~9.100 |
-| **Kingfoodmart** | Siêu thị cao cấp | 13 | ~7.000 |
-| **Siêu thị GO!** (GO! An Lạc) | Đại siêu thị | 16 | ~6.300 |
-| **Bách Hóa Xanh** | Siêu thị | 86 | ~2.300 |
+| **Co.op Online** | Siêu thị | 44 | 11.721 / 11.721 |
+| **Lotte Mart** (kho `vi-nsg`) | Siêu thị | 17 | 9.324 / 8.621 |
+| **Kingfoodmart** | Siêu thị cao cấp | 13 | 7.015 / 6.909 (~73% số web công bố) |
+| **Siêu thị GO!** (GO! An Lạc) | Đại siêu thị | 16 | 5.949 / 5.874 |
+| **Bách Hóa Xanh** | Siêu thị | 86 | 2.343 / 2.343 |
 | **The Coffee House** · **Domino's** · **Lotteria** | Chuỗi F&B | 8 | ~70 món mỗi chuỗi |
 
-\* trung bình 15–21/12/2026.
+\* ngày 27/12/2026. Một sản phẩm thuộc nhiều danh mục được ghi một dòng ở mỗi danh mục nên số dòng có thể lớn hơn số sản phẩm.
 
 Cần Selenium vì phần lớn web chỉ hiện giá sau khi chạy JavaScript (bấm "Xem thêm", cuộn trang, chọn siêu thị).
 
@@ -140,6 +142,9 @@ Cần Selenium vì phần lớn web chỉ hiện giá sau khi chạy JavaScript 
 - Tuân thủ robots.txt, chặn cả request ngầm bị cấm; không đọc được robots.txt thì **coi như bị cấm** (RFC 9309).
 - Nghỉ 3 giây giữa các trang, mỗi web một trình duyệt, chạy sáng sớm.
 - Web bắt buộc chọn cửa hàng → chọn **một cửa hàng công khai cố định** (GO! An Lạc, TP.HCM).
+- Đã rà soát điều khoản sử dụng của cả 8 website (26–27/12/2026). Domino's và Lotteria có điều khoản hạn chế truy cập
+  tự động, nên hệ thống chỉ mở vài trang menu mỗi ngày. Dữ liệu chỉ dùng trong phạm vi khóa luận, không công bố lại,
+  không dùng thương mại.
 
 ---
 
@@ -148,6 +153,7 @@ Cần Selenium vì phần lớn web chỉ hiện giá sau khi chạy JavaScript 
 ```mermaid
 flowchart LR
     A[ensure_raw_tables] --> B[list_targets] --> C["crawl_site [8]<br/>3 web song song"] --> D["parse_load_site [8]"]
+    A --> Q[check_freshness]
     D --> E[summarize]
     D --> X[check_anomalies]
     D --> F{has_new_data} --> G[dbt_seed] --> H[dbt_run] --> I[dbt_test]
@@ -160,8 +166,9 @@ flowchart LR
 | `list_targets` | Lấy danh sách (web, danh mục), bỏ phần đã thu thập hôm nay |
 | `crawl_site` | Mỗi web một task (dynamic mapping), tối đa 3 web cùng lúc; lưu HTML gốc |
 | `parse_load_site` | Tách sản phẩm, nạp lại theo ngày (**idempotent**); một web lỗi không chặn web khác |
+| `check_freshness` | `dbt source freshness` chạy đầu lượt, song song thu thập; quá 30 / 72 giờ không có dữ liệu mới → Telegram |
 | `check_anomalies` | Số sản phẩm sụt mạnh so với 7 ngày trước → cảnh báo Telegram |
-| `dbt_*` | Dựng 32 model, chạy 145 kiểm tra; lỗi → dừng, không nạp DuckDB |
+| `dbt_*` | Dựng 32 model, chạy 146 kiểm tra; lỗi → dừng, không nạp DuckDB |
 | `load_duckdb` | Chép 18 bảng marts sang DuckDB, đối soát số dòng rồi mới thay file |
 | `send_digest` | Gửi bản tin giá trong ngày qua Telegram |
 
@@ -169,7 +176,9 @@ flowchart LR
 - **Chịu lỗi:** danh mục lỗi được thử lại ở lượt sau; web chạy quá lâu thì nạp phần đã xong, phần còn lại cào tiếp sau.
 - **Cảnh báo:** task lỗi → tin Telegram, chạy lại thành công thì tin tự chuyển "✅ Đã khắc phục"; web đổi giao diện →
   dừng web đó và gửi cảnh báo kèm ảnh chụp trang.
-- **Thời gian** một lượt đầy đủ: ~2–3,5 giờ; dbt + DuckDB ~10–20 phút.
+- **Thời gian:** lượt thu thập chính trung vị 146 phút; biến đổi + kiểm tra + công bố DuckDB trung vị ~13 phút.
+- **Chịu mất mạng ngắn:** `AIRFLOW__SCHEDULER__STALE_DAG_THRESHOLD=1800` (mặc định 50 giây làm Airflow gỡ DAG khi
+  máy rớt mạng, sự cố 24–25/12/2026).
 
 | DAG khác | Lịch | Làm gì |
 |---|---|---|
@@ -222,7 +231,7 @@ flowchart LR
 | **marts** | Mô hình hình sao + bảng tổng hợp cho dashboard + kết quả ghép sản phẩm |
 
 **Tách quy cách:** mỗi web ghi một kiểu, ví dụ `Lốc 24 Lon 320ml` → 7.680ml, `Thùng 12 lô 4 hộp 180ml` → 8.640ml,
-`Hộp 30 trứng` → đ/quả. Tách được 95,8–98,8% tùy siêu thị; khớp 91,6% với đơn giá Bách Hóa Xanh ghi sẵn trên web.
+`Hộp 30 trứng` → đ/quả. Tách được 95,7–99,1% tùy siêu thị; khớp 92,3% với đơn giá Bách Hóa Xanh ghi sẵn trên web.
 
 | Bảng marts | Dùng để |
 |---|---|
@@ -234,7 +243,7 @@ flowchart LR
 | `mart_fnb_menu` | Menu F&B: combo / món lẻ, giá mỗi người |
 | `mart_stock_status` | Còn / hết hàng từng sản phẩm mỗi ngày (Co.op, Kingfood, Lotte) |
 | `mart_stock_alternatives` | Hàng hết ở một siêu thị – nơi khác còn bán cùng sản phẩm, chênh giá |
-| `mart_assortment_change` | Sản phẩm mới lên kệ / ngừng bán (ngưỡng vắng mặt riêng từng web; BHX không tính ngừng bán) |
+| `mart_assortment_change` | Sản phẩm mới lên kệ / ngừng bán (vắng ≥ k lần thu thập đủ: mặc định 3, Lotte 7, GO! 7, Co.op 10; BHX không tính ngừng bán) |
 | `mart_product_interest` | Lượt xem mỗi ngày của sản phẩm Lotte Mart (mức độ quan tâm) |
 | `mart_crawl_quality` | Chất lượng thu thập từng web |
 | `mart_product_pairs`, `mart_product_match` | Ghép cùng một sản phẩm giữa các siêu thị |
@@ -251,7 +260,7 @@ Các siêu thị không dùng chung mã sản phẩm, nên hệ thống ghép th
 4. **Gom nhóm:** nối các cặp thành nhóm bằng recursive CTE.
 5. **Đánh giá:** đối chiếu **140 cặp gán nhãn** tay.
 
-Kết quả: ~3.900 nhóm; **độ chính xác ≈ 88%**, độ bao phủ ≈ 62%.
+Kết quả (giá ngày 27/12/2026): **3.830 nhóm** có mặt ở ít nhất 2 siêu thị; **độ chính xác 87,6%**, độ thu hồi 62,3%.
 
 ---
 
@@ -364,9 +373,11 @@ elt-data-engineering-datn/
 
 **Hạn chế:**
 - Chạy trên máy cá nhân: ngày máy tắt thì không có dữ liệu.
-- Chuỗi dữ liệu còn ngắn (từ 03/12/2026).
+- Chuỗi dữ liệu còn ngắn (từ 03/12/2026, đủ 8 website từ 05/12/2026).
 - Giá theo một kho / cửa hàng cố định; web không công bố số lượng bán.
-- Kingfoodmart chưa tải đủ (~71%); ghép sản phẩm còn ~12% cặp sai.
+- Kingfoodmart chưa tải đủ (~73%); ghép sản phẩm còn ~12% cặp sai.
+- Cảnh báo sụt số sản phẩm cần danh mục có trung vị ≥ 20 sản phẩm, nên danh mục rất nhỏ (ví dụ "Tương, chao" của
+  Bách Hóa Xanh) bị thiếu mà không có cảnh báo.
 
 **Hướng phát triển:**
 - Chạy trên máy chủ 24/7, link cố định bằng tên miền riêng.
